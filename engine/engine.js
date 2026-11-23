@@ -21,6 +21,8 @@ const FACTIONS = { '白狐神社': 'fox', '鴉教團': 'cro' };
 const ZONE_NAMES = { deck: '牌庫', hand: '手牌', field: '場上', conspiracy: '陰謀區', discard: '棄牌區', exile: '除外區', score: '計分區', stack: '結算中', under: '儀式下（獻祭）' };
 const ZONES = ['deck', 'hand', 'field', 'conspiracy', 'discard', 'exile', 'score', 'stack', 'under'];
 
+// 卡面「星塵效果：」之後的文字
+function sdText(d) { const m = /星塵效果[:：]\s*(.+)$/s.exec(d.effect || ''); return m ? m[1].replace(/\s+/g, ' ').replace(/[。．]$/, '').trim() : ''; }
 class GameOver extends Error { constructor() { super('game over'); } }
 
 function mulberry32(a) {
@@ -49,6 +51,8 @@ class Game {
     this.flowSeq = 0;
     this.eventSeq = 0;
     this.triggers = [];
+    // 星塵效果是否改由玩家選擇發動（設計者 2026-11-23 裁定）。舊房間重播時以 false 維持原本的自動發動。
+    this.sdChoice = opts.sdChoice !== false;
     const factions = opts.factions || ['白狐神社', '鴉教團'];
     const names = opts.names || ['玩家一', '玩家二'];
     this.P = [0, 1].map(i => this.makePlayer(i, factions[i], names[i], opts.decks && opts.decks[i]));
@@ -679,7 +683,7 @@ class Game {
     this.log(`${this.pname(p)} 打出信徒 ${this.cname(c)}。`);
     if (d.chant) {
       const countered = yield* this.calamityCheck(p, c, d.calamity, 'chant');
-      if (countered) { this.log(`${this.cname(c)} 被控訴：詠頌不結算，信徒留在場上（不能啟動駐守／解構）。`); return; }
+      if (countered) { this.log(c.zone === 'field' ? `${this.cname(c)} 被控訴：詠頌不結算，信徒留在場上（不能啟動駐守／解構）。` : `${this.cname(c)} 被控訴：詠頌不結算。`); return; }
       yield* this.doChant(p, c);
     }
     yield* this.flushTriggers();
@@ -776,9 +780,22 @@ class Game {
     this.move(c, 'stack');
     this.P[p].flags.magics = (this.P[p].flags.magics || 0) + 1;
     const sdNeed = this.stardustNeed(p, c);
-    const sd = this.stardust(p) >= sdNeed && !this.hookAny('blockStardust', p, c);
+    const sdHave = this.stardust(p);
+    const blocked = sdHave >= sdNeed && this.hookAny('blockStardust', p, c);
+    let sd = sdHave >= sdNeed && !blocked;
+    if (sd && this.sdChoice) {
+      // 設計者裁定：符合星塵條件時，由玩家選擇是否發動星塵效果（基本效果照常結算）
+      this.log(`${this.pname(p)} 打出魔法 ${this.cname(c)}（星塵 ${sdHave}/${sdNeed}，符合星塵條件）。`);
+      const txt = sdText(d);
+      const calOn = this.magicCalamity(p, c, true), calOff = this.magicCalamity(p, c, false);
+      const calTxt = calOn !== calOff ? `（災厄 ${calOff} → ${calOn}）` : '';
+      sd = (yield* this.ask(p, `《${d.name}》符合星塵條件（星塵 ${sdHave}/${sdNeed}）——要發動星塵效果嗎？`,
+        [{ key: 1, cardId: c.id, label: `發動星塵效果${txt ? '：' + txt : ''}${calTxt}` }, { key: 0, label: '不發動（只結算基本效果）' }], 'stardust')) === 1;
+      this.log(sd ? `${this.pname(p)} 發動 ${this.cname(c)} 的星塵效果。` : `${this.pname(p)} 選擇不發動 ${this.cname(c)} 的星塵效果。`);
+    }
     const cal = this.magicCalamity(p, c, sd);
-    this.log(`${this.pname(p)} 打出魔法 ${this.cname(c)}（星塵 ${this.stardust(p)}/${sdNeed}${sd ? '，星塵效果啟動' : ''}，災厄 ${cal}）。`);
+    if (this.sdChoice && sdHave >= sdNeed && !blocked) this.log(`${this.cname(c)} 的災厄為 ${cal}。`);
+    else this.log(`${this.pname(p)} 打出魔法 ${this.cname(c)}（星塵 ${sdHave}/${sdNeed}${sd ? '，星塵效果啟動' : blocked ? '，星塵效果被封鎖' : '，未達星塵條件'}，災厄 ${cal}）。`);
     // 「當你打出魔法時」的效果（如《空白》），在控訴前結算
     for (const h of this.activeCards(p)) if (this.def(h).onMagicPlayed) yield* this.def(h).onMagicPlayed(this, h, c, cal);
     // 手牌中的「當你打出魔法時」（《黃石》）

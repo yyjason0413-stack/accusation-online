@@ -980,6 +980,7 @@ function applyIntent() {
   const ch = view.choice;
   if (Date.now() - it.t > 30000 || view.winner != null) { ui.intent = null; return; }
   if (!ch || ch.seq === it.seq) return;
+  if (ch.type === 'ask' && ch.info === 'stardust') return; // 先回答星塵詢問，目標意圖保留到之後的選擇
   if (window.__intentDbg) intentLog.push({ kind: it.kind, step: 'seen', type: ch.type, prompt: ch.prompt, n: ch.options.length, uids: ch.options.map(o => o.uid) });
   if (ch.type === 'pick') {
     ui.intent = null;
@@ -1025,8 +1026,8 @@ function sheetHtml() {
     const sum = ch.options.some(o => o.val != null) ? ui.sel.reduce((s, i) => s + (ch.options[i].val || 0), 0) : null;
     foot = `<div class="foot"><button id="sheetMinBtn" class="ghost">看場面</button>${ch.suggest ? '<button id="suggestBtn" class="ghost">自動選擇</button>' : ''}<button id="confirm" class="primary" ${ok ? '' : 'disabled'}>確定（${ui.sel.length}${ch.max > 1 || ch.min !== ch.max ? `／${ch.min === ch.max ? ch.min : ch.min + '~' + ch.max}` : ''}）${sum != null ? ` 合計 ${sum}` : ''}</button></div>`;
   } else foot = `<div class="foot"><button id="sheetMinBtn" class="ghost">看場面</button></div>`;
-  const cban = ch.info === 'counter' ? '<div class="cban">⚖ 控訴時機：要展示手牌控訴這個效果嗎？</div>' : '';
-  return `<div class="sheet ${ch.info === 'counter' ? 'counter' : ''}"><div class="grab"></div>${cban}<div class="pr">${esc(ch.prompt)}</div><div class="opts">${opts}</div>${foot}</div>`;
+  const cban = ch.info === 'counter' ? '<div class="cban">⚖ 控訴時機：要展示手牌控訴這個效果嗎？</div>' : ch.info === 'stardust' ? '<div class="cban sdban">✦ 星塵條件達成：要發動星塵效果嗎？</div>' : '';
+  return `<div class="sheet ${ch.info === 'counter' ? 'counter' : ch.info === 'stardust' ? 'stardust' : ''}"><div class="grab"></div>${cban}<div class="pr">${esc(ch.prompt)}</div><div class="opts">${opts}</div>${foot}</div>`;
 }
 function actsSheet(ch) {
   return `<div class="sheet"><div class="grab"></div><div class="pr">選擇行動（剩餘 ${view.actionsLeft}）</div><div class="opts">${ch.options.map((o, i) => `<button class="opt" data-act="${i}">${o.cardId ? `<img src="${img(o.cardId)}">` : ''}<span>${esc(o.label)}</span></button>`).join('')}</div><div class="foot"><button id="closeActs" class="ghost">關閉</button></div></div>`;

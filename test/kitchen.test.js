@@ -222,7 +222,7 @@ test('kit22 開胃菜：敵方抽 2；星塵可改為敵方棄 2', () => {
   choose(g, '打出 開胃菜');
   assert.equal(g.P[1].hand.length, 2);
   const g2 = S({ hand: ['kit22'], field: ['cro05', 'cro06', 'cro07', 'cro08'] }, { hand: ['fox19', 'fox18', 'fox16'] });
-  choose(g2, '打出 開胃菜'); choose(g2, '改為敵方棄置'); pick(g2, ['fox19', 'fox18'], 1);
+  choose(g2, '打出 開胃菜'); pick(g2, ['fox19', 'fox18'], 1); // 星塵發動＝改為敵方棄置
   assert.deepEqual(zone(g2, 1, 'hand'), ['fox16']);
 });
 

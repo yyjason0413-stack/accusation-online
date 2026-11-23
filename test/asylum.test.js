@@ -136,7 +136,7 @@ test('asy20 狂亂質詢：雙方各破壞自己 1 信徒（各自選）；星�
   pick(g, ['asy05'], 0); pick(g, ['fox13'], 1);
   assert.deepEqual(zone(g, 1, 'discard'), ['fox13']);
   const g2 = S({ hand: ['asy20'], field: ['asy05', 'asy06', 'asy07'] }, { field: ['fox13', 'fox09', 'fox05', 'fox06'] }, { factions: ['瘋人院', '白狐神社'] });
-  choose(g2, '打出 狂亂質詢'); choose(g2, '改為各破壞一半');
+  choose(g2, '打出 狂亂質詢'); // 星塵發動＝改為各破壞一半
   pick(g2, ['asy05'], 0); pick(g2, ['fox13', 'fox09'], 1);
   assert.equal(g2.followers(1).length, 2);
 });

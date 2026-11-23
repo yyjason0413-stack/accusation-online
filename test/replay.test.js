@@ -7,7 +7,7 @@ const { aiAnswer, randomAnswer } = require('../engine/bots');
 const FACS = ['白狐神社', '鴉教團', '逐光者', '禁忌廚房', '門教團', '瘋人院', '疫病中心', '紫靈山'];
 
 function build(gs) {
-  const g = new Game({ seed: gs.seed, decks: gs.decks, names: ['A', 'B'] });
+  const g = new Game({ seed: gs.seed, decks: gs.decks, names: ['A', 'B'], sdChoice: (gs.rv || 1) >= 2 });
   g.P.forEach((pl, i) => { pl.autoSkipCounter = gs.auto[i]; });
   g.start();
   for (const ev of gs.ev) {
@@ -17,14 +17,16 @@ function build(gs) {
   return g;
 }
 test('seed + event log replays to identical state for all factions', () => {
+  let sdAsks = 0;
   for (let n = 0; n < 48; n++) {
     const f0 = FACS[n % 8], f1 = FACS[(n * 3 + 1) % 8];
-    const gs = { seed: 1000 + n, decks: [presetDeck(f0), presetDeck(f1)], auto: [n % 2 === 0, true], ev: [] };
+    const gs = { seed: 1000 + n, decks: [presetDeck(f0), presetDeck(f1)], auto: [n % 2 === 0, true], ev: [], rv: n % 4 === 3 ? 1 : 2 };
     const g = build(gs);
     let steps = 0;
     while (g.pending && steps++ < 4000) {
       const p = g.pending.player;
       if (steps === 50) { gs.ev.push(['o', 0, !g.P[0].autoSkipCounter]); g.P[0].autoSkipCounter = gs.ev.at(-1)[2]; }
+      if (g.pending.info === 'stardust') sdAsks++;
       let sel = n % 3 === 0 ? randomAnswer(g, g.pending) : aiAnswer(g, g.pending, p);
       let r = g.answer(p, sel.slice());
       if (!r.ok) { sel = randomAnswer(g, g.pending); r = g.answer(p, sel.slice()); }
@@ -37,4 +39,5 @@ test('seed + event log replays to identical state for all factions', () => {
       }
     }
   }
+  assert.ok(sdAsks > 0, "replay games include stardust decisions: " + sdAsks);
 });

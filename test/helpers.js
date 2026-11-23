@@ -6,7 +6,18 @@ function scen(spec, seed = 7) { return new Game({ seed, factions: spec.factions 
 const P = g => g.pending;
 function labels(g) { return g.pending ? g.pending.options.map(o => o.label) : []; }
 // 在 ask 選項中選擇包含 text 的選項
+// 星塵發動詢問（設計者 2026-11-23 裁定）：既有測試若不是在回答這個詢問，就預設「發動」
+function autoStardust(g, text) {
+  if (g.manualSd) return;
+  while (g.pending && g.pending.info === 'stardust') {
+    const ch = g.pending;
+    if (text != null && ch.options.some(o => o.label.includes(text))) return;
+    const r = g.answer(ch.player, [ch.options.findIndex(o => o.key === 1)]);
+    assert.ok(r.ok, r.err);
+  }
+}
 function choose(g, text, player) {
+  autoStardust(g, text);
   const ch = g.pending;
   assert.ok(ch, `沒有待決定事項（想選 ${text}）`);
   assert.equal(ch.type, 'ask', `預期 ask，但為 pick：${ch.prompt}`);
@@ -15,9 +26,11 @@ function choose(g, text, player) {
   assert.ok(i >= 0, `找不到選項「${text}」，現有：${labels(g).join(' | ')}（${ch.prompt}）`);
   const r = g.answer(ch.player, [i]);
   assert.ok(r.ok, r.err);
+  autoStardust(g);
 }
 // pick：以卡片 id 或名稱選擇
 function pick(g, ids, player) {
+  autoStardust(g);
   const ch = g.pending;
   assert.ok(ch, '沒有待決定事項');
   assert.equal(ch.type, 'pick', `預期 pick，但為 ask：${ch.prompt} / ${labels(g).join('|')}`);
@@ -30,6 +43,7 @@ function pick(g, ids, player) {
   });
   const r = g.answer(ch.player, sel);
   assert.ok(r.ok, r.err + ' ' + ch.prompt);
+  autoStardust(g);
 }
 function pickFail(g, ids) {
   const ch = g.pending;
@@ -43,4 +57,4 @@ function hasOption(g, text) { return labels(g).some(l => l.includes(text)); }
 function endTurn(g) { choose(g, '結束回合'); }
 // 跳過回合結束的儀式詢問
 function passRitual(g) { if (g.pending && g.pending.info === 'ritual') choose(g, '不執行'); }
-module.exports = { scen, choose, pick, pickFail, zone, card, isAction, hasOption, endTurn, passRitual, labels, assert };
+module.exports = { autoStardust, scen, choose, pick, pickFail, zone, card, isAction, hasOption, endTurn, passRitual, labels, assert };

@@ -171,7 +171,8 @@ const EFFECTS = {
   cro24: {
     *magic(g, p, self, sd) {
       let mode = 'destroy';
-      if (sd) mode = yield* g.ask(p, '《鳴災》星塵效果：要破壞還是除外？', [{ key: 'destroy', label: '破壞至多 2 個罪惡信徒' }, { key: 'exile', label: '改為除外至多 2 個罪惡信徒' }]);
+      if (sd && g.sdChoice) mode = 'exile'; // 已在打出時選擇發動星塵效果＝改為除外
+      else if (sd) mode = yield* g.ask(p, '《鳴災》星塵效果：要破壞還是除外？', [{ key: 'destroy', label: '破壞至多 2 個罪惡信徒' }, { key: 'exile', label: '改為除外至多 2 個罪惡信徒' }]);
       const sel = yield* g.pick(p, { prompt: `《鳴災》：${mode === 'exile' ? '除外' : '破壞'}場上至多 2 個罪惡信徒`, cards: g.allFollowers().filter(c => c.guilty), min: 0, max: 2, harm: true });
       for (const c of sel) mode === 'exile' ? g.exile(c) : g.destroy(c);
     },
@@ -530,13 +531,17 @@ Object.assign(EFFECTS, {
     if (g.def(c).guardX) yield* g.offerGuard(p, c);
     if (g.deconXOf(c)) yield* g.offerDecon(p, c);
   } },
-  mot12: { *chant(g, p) { // 螢火蟲男孩
-    const n = fl(g.sym(p, '煉金') / 2);
-    if (n) g.log(`《螢火蟲男孩》：雙方各獻祭牌庫頂 ${n} 張牌。`);
+  mot12: { *chant(g, p) { // 螢火蟲男孩：你每擁有 2 個煉金，雙方獻祭牌庫頂 1 張牌
+    const al = g.sym(p, '煉金'), n = fl(al / 2);
+    if (!n) { g.log(`《螢火蟲男孩》：你場上的煉金符號只有 ${al} 個（每 2 個才獻祭 1 次），沒有效果。`); return; }
+    g.log(`《螢火蟲男孩》：你場上有 ${al} 個煉金符號，雙方各獻祭牌庫頂 ${n} 張牌。`);
+    const done = [0, 0];
     for (let i = 0; i < n; i++) for (const q of [p, g.opp(p)]) {
       const pl = g.P[q];
-      if (!pl.deck.length || !g.rituals(q).length) continue;
-      yield* g.sacrifice(q, [pl.deck[pl.deck.length - 1]], '《螢火蟲男孩》：選擇獻祭給哪個儀式');
+      if (!g.rituals(q).length) { if (i === 0) g.log(`${g.pname(q)} 場上沒有儀式，無法獻祭。`); continue; }
+      if (!pl.deck.length) { if (done[q] === i) g.log(`${g.pname(q)} 牌庫已空，無法再獻祭。`); continue; }
+      yield* g.sacrifice(q, [pl.deck[pl.deck.length - 1]], '《螢火蟲男孩》：選擇牌庫頂的牌要獻祭給哪個儀式');
+      done[q]++;
     }
   } },
   mot13: { guardSetType: '荒野' }, // 寄生的信者（駐守3）
@@ -744,7 +749,7 @@ Object.assign(EFFECTS, {
   } },
   kit22: { *magic(g, p, self, sd) { // 開胃菜
     const o = g.opp(p);
-    if (sd && (yield* g.ask(p, '《開胃菜》星塵效果：可改為敵方棄置 2 張手牌', [{ key: true, label: '改為敵方棄置 2 張手牌' }, { key: false, label: '敵方抽 2 張牌' }]))) {
+    if (sd && (g.sdChoice || (yield* g.ask(p, '《開胃菜》星塵效果：可改為敵方棄置 2 張手牌', [{ key: true, label: '改為敵方棄置 2 張手牌' }, { key: false, label: '敵方抽 2 張牌' }])))) {
       yield* discardN(g, o, 2, '《開胃菜》：棄置你 2 張手牌');
     } else g.draw(o, 2);
   } },
@@ -954,7 +959,7 @@ Object.assign(EFFECTS, {
   } },
   asy19: { counterVolAll: ownCounterBonus((g, self) => fl(g.sym(self.owner, '煉金') / 3)) }, // 諮商室
   asy20: { *magic(g, p, self, sd) { // 狂亂質詢
-    const half = sd && (yield* g.ask(p, '《狂亂質詢》星塵效果：可改為雙方破壞自己場上一半數量的信徒（向下取整）', [{ key: true, label: '改為各破壞一半' }, { key: false, label: '各破壞 1 個' }]));
+    const half = sd && (g.sdChoice || (yield* g.ask(p, '《狂亂質詢》星塵效果：可改為雙方破壞自己場上一半數量的信徒（向下取整）', [{ key: true, label: '改為各破壞一半' }, { key: false, label: '各破壞 1 個' }])));
     // 同時機效果由當前（回合）玩家先結算：回合玩家先選並破壞，再輪到對手（設計者裁定）
     for (const q of [g.active, g.opp(g.active)]) {
       const fs = g.followers(q), n = half ? fl(fs.length / 2) : Math.min(1, fs.length);
@@ -1294,7 +1299,8 @@ Object.assign(EFFECTS, {
     const pl = g.P[p];
     const n = g.sym(p, '煉金');
     let alt = false;
-    if (sd && n > 0) alt = (yield* g.ask(p, '《轉生術》星塵效果：要改為每擁有 1 煉金，將棄牌區 1 張牌洗回牌庫嗎？', [{ key: 1, label: `改為洗回至多 ${n} 張任意牌` }, { key: 2, label: '洗回 1 個信徒（基礎效果）' }], 'mode')) === 1;
+    if (sd && g.sdChoice) alt = true;
+    else if (sd && n > 0) alt = (yield* g.ask(p, '《轉生術》星塵效果：要改為每擁有 1 煉金，將棄牌區 1 張牌洗回牌庫嗎？', [{ key: 1, label: `改為洗回至多 ${n} 張任意牌` }, { key: 2, label: '洗回 1 個信徒（基礎效果）' }], 'mode')) === 1;
     const cards = alt ? pl.discard.filter(c => c !== self) : pl.discard.filter(c => T(g, c) === '信徒');
     const k = alt ? n : 1;
     const sel = yield* g.pick(p, { prompt: alt ? `《轉生術》：將你棄牌區至多 ${k} 張牌洗回牌庫` : '《轉生術》：將你棄牌區 1 個信徒洗回牌庫', cards, min: Math.min(alt ? 0 : 1, cards.length), max: Math.min(k, cards.length), harm: false });

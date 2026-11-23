@@ -146,6 +146,13 @@ function aiAnswer(g, ch, me, rng = Math.random) {
       }
       return [0];
     }
+    if (ch.info === 'stardust') {
+      // 星塵效果：通常發動；《痛苦調味》的星塵會完成敵方儀式，除非敵方場上沒有儀式否則不發動
+      const yes = opts.findIndex(o => o.key === 1), no = opts.findIndex(o => o.key === 0);
+      const cid = opts[yes] && opts[yes].cardId;
+      if (cid === 'kit21' && g.rituals(g.opp(me)).length) return [no];
+      return [yes];
+    }
     if (ch.info === 'ritual') return [0];
     if (ch.info === 'order') { const i = opts.findIndex(o => /敵方棄/.test(o.label)); return [Math.max(0, i)]; }
     if (ch.info === 'guard') {

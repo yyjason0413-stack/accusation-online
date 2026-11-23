@@ -373,7 +373,7 @@ test('cro24 鳴災：破壞至多 2 罪惡信徒；星塵可改為除外', () =>
   pick(g, ['fox13', 'fox09']);
   assert.deepEqual(zone(g, 1, 'discard'), ['fox13', 'fox09']);
   const g2 = scen({ players: [{ hand: ['cro24'], field: ['cro05', 'cro06', 'cro07'], deck: D }, { field: [{ id: 'fox13', guilty: true }], deck: D }] });
-  choose(g2, '打出 鳴災'); choose(g2, '除外'); pick(g2, ['fox13']);
+  choose(g2, '打出 鳴災'); pick(g2, ['fox13']); // 星塵發動＝改為除外
   assert.deepEqual(zone(g2, 1, 'exile'), ['fox13']);
 });
 

@@ -164,7 +164,7 @@ test('cen22 轉生術：棄牌區 1 信徒洗回；星塵可改為每煉金洗�
   choose(g, '打出 轉生術'); pick(g, ['cen12']);
   assert.ok(zone(g, 0, 'deck').includes('cen12'));
   const g2 = S({ hand: ['cen22'], field: ['cen01', 'cen08', 'cen09', 'cen16', 'cen06', 'cen07'], discard: ['cen12', 'fox18', 'fox17'] }, {});
-  choose(g2, '打出 轉生術'); choose(g2, '改為洗回'); pick(g2, ['fox18', 'fox17', 'cen12']);
+  choose(g2, '打出 轉生術'); pick(g2, ['fox18', 'fox17', 'cen12']); // 星塵發動＝改為洗回
   assert.deepEqual(zone(g2, 0, 'discard'), ['cen22']);
 });
 
