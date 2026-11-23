@@ -17,7 +17,7 @@ function build(gs) {
   return g;
 }
 test('seed + event log replays to identical state for all factions', () => {
-  let sdAsks = 0;
+  let sdAsks = 0, cancels = 0;
   for (let n = 0; n < 48; n++) {
     const f0 = FACS[n % 8], f1 = FACS[(n * 3 + 1) % 8];
     const gs = { seed: 1000 + n, decks: [presetDeck(f0), presetDeck(f1)], auto: [n % 2 === 0, true], ev: [], rv: [3, 2, 3, 1][n % 4] };
@@ -27,6 +27,10 @@ test('seed + event log replays to identical state for all factions', () => {
       const p = g.pending.player;
       if (steps === 50) { gs.ev.push(['o', 0, !g.P[0].autoSkipCounter]); g.P[0].autoSkipCounter = gs.ev.at(-1)[2]; }
       if (g.pending.info === 'stardust') sdAsks++;
+      // 偶爾取消宣告中的襲擊（每個選擇最多一次，避免無限迴圈）
+      if (g.pending.cancel && g.pending.seq % 3 === 0 && (gs.ev.at(-1) || [])[2] !== 'cancel' && (gs.ev.at(-2) || [])[2] !== 'cancel') {
+        assert.ok(g.answer(p, 'cancel').ok); gs.ev.push(['a', p, 'cancel']); cancels++; continue;
+      }
       let sel = n % 3 === 0 ? randomAnswer(g, g.pending) : aiAnswer(g, g.pending, p);
       let r = g.answer(p, sel.slice());
       if (!r.ok) { sel = randomAnswer(g, g.pending); r = g.answer(p, sel.slice()); }
@@ -39,5 +43,6 @@ test('seed + event log replays to identical state for all factions', () => {
       }
     }
   }
+  assert.ok(cancels > 0, 'replay games include attack cancels: ' + cancels);
   assert.ok(sdAsks > 0, "replay games include stardust decisions: " + sdAsks);
 });

@@ -442,7 +442,7 @@ class Game {
   }
 
   // ---------- 選擇介面 ----------
-  *pick(p, { prompt, cards, min = 1, max = 1, harm = null, validate = null, info = null, vals = null, sumMin = null, sumMax = null, suggest = null, errMsg = null }) {
+  *pick(p, { prompt, cards, min = 1, max = 1, harm = null, validate = null, info = null, vals = null, sumMin = null, sumMax = null, suggest = null, errMsg = null, cancel = false }) {
     yield* this.flushTriggers();
     if (!cards.length) return [];
     min = Math.min(min, cards.length);
@@ -450,8 +450,9 @@ class Game {
     if (max <= 0) return [];
     const options = cards.map(c => ({ uid: c.uid, cardId: c.id, owner: c.owner, zone: c.zone, label: this.def(c).name + (c.owner !== p ? '（敵方）' : ''), val: vals ? vals(c) : undefined }));
     const sg = suggest ? suggest.map(c => cards.indexOf(c)).filter(i => i >= 0) : null;
-    const sel = yield { player: p, type: 'pick', prompt, options, min, max, harm, info, sumMin, sumMax, suggest: sg, errMsg,
+    const sel = yield { player: p, type: 'pick', prompt, options, min, max, harm, info, sumMin, sumMax, suggest: sg, errMsg, cancel: !!cancel,
       validate: validate ? (idx => validate(idx.map(i => cards[i]))) : null };
+    if (sel === 'cancel') return null; // 只有 cancel:true 的選擇才會收到（見 validAnswer）
     return sel.map(i => cards[i]);
   }
   *pickOne(p, opts) { const r = yield* this.pick(p, Object.assign({ min: 1, max: 1 }, opts)); return r[0] || null; }
@@ -475,6 +476,7 @@ class Game {
   }
   validAnswer(sel) {
     const ch = this.pending;
+    if (ch && sel === 'cancel') return !!ch.cancel;
     if (!ch || !Array.isArray(sel)) return false;
     if (sel.length < ch.min || sel.length > ch.max) return false;
     if (new Set(sel).size !== sel.length) return false;
@@ -632,8 +634,9 @@ class Game {
       yield* this.playCard(p, c, true);
     }
     else if (key.kind === 'attack' || key.kind === 'crusade') {
-      if (this.freeAttack(p)) this.log('《漆黑樹洞》：這次襲擊不花費回合行動。'); else this.actionsLeft--;
-      yield* this.attack(p, c, 0, true, key.kind === 'crusade');
+      // 宣告襲擊：選擇襲擊信徒前都可以取消（不花費行動、不觸發任何效果）；確定信徒後才扣行動並結算
+      const free = this.freeAttack(p);
+      yield* this.attack(p, c, 0, true, key.kind === 'crusade', () => { if (free) this.log('《漆黑樹洞》：這次襲擊不花費回合行動。'); else this.actionsLeft--; });
     }
     else if (key.kind === 'loc') { this.actionsLeft--; yield* this.locationAction(p, c); }
     else if (key.kind === 'ritualback') {
@@ -828,7 +831,8 @@ class Game {
   }
 
   // 襲擊（含聖戰）。base：額外基礎聲量（結靈星塵）；needAttacker：至少需要 1 個信徒
-  *attack(p, target, base, needAttacker, crusade = false) {
+  // onCommit：由回合行動宣告的襲擊才有，表示可以在選信徒時取消；確定後呼叫（扣行動）
+  *attack(p, target, base, needAttacker, crusade = false, onCommit = null) {
     const pl = this.P[p];
     const bonus = pl.flags.attackBonus || 0;
     const tv = this.targetValue(target);
@@ -843,8 +847,10 @@ class Game {
       prompt: `${crusade ? '聖戰' : '襲擊'} ${this.def(target).name}（${label}）：選擇${crusade ? '聖戰' : ''}信徒，聲量合計需 ≥ ${Math.max(need, 0)}${base || bonus ? `（已有加成 ${base + bonus}）` : ''}`,
       cards: atk, min: needAttacker ? 1 : 0, max: atk.length, harm: false, info: 'attackers',
       validate: cs => sum(cs) >= need && (!needAttacker || cs.length >= 1) && !(cs.length > 1 && cs.some(c => this.abil(c, 'solo'))),
-      vals: c => this.attackVolume(c), sumMin: need,
+      vals: c => this.attackVolume(c), sumMin: need, cancel: !!onCommit,
     });
+    if (sel === null) { this.log(`${pl.name} 取消了對 ${this.cname(target)} 的${crusade ? '聖戰' : '襲擊'}。`); return false; }
+    if (onCommit) onCommit();
     const total = sum(sel) + base + bonus;
     pl.flags.attackBonus = 0;
     pl.flags.attacks = (pl.flags.attacks || 0) + 1;
@@ -956,6 +962,7 @@ class Game {
       if (this.pending.player === me) {
         const { player, type, prompt, options, min, max, info, seq, sumMin, sumMax } = this.pending;
         v.choice = { player, type, prompt, options, min, max, info, seq, sumMin, sumMax, suggest: this.pending.suggest || null };
+        if (this.pending.cancel) v.choice.cancel = true;
       } else v.waiting = { player: this.pending.player, info: this.pending.info };
     }
     return v;

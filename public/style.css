@@ -258,3 +258,8 @@ button.mini { width: auto; padding: 3px 10px; font-size: 12px; margin-left: 8px;
 .sheet.stardust { border-top-color: #9b7bff; box-shadow: 0 -8px 30px rgba(130, 100, 255, .35); }
 .cban.sdban { background: linear-gradient(90deg, #3b2a7a, #5b3fb0); color: #f1eaff; border-color: #9b7bff; }
 .sheet.stardust .opt[data-ask="0"] { border-color: #9b7bff; box-shadow: 0 0 12px rgba(155, 123, 255, .45); }
+
+/* ---------- 取消襲擊 ---------- */
+.sheet .cancelhint { font-size: 12px; color: #c9b79a; text-align: center; margin: 4px 0 2px; }
+.sheet .foot #cancelPick { flex: 1; white-space: nowrap; }
+.sheet.min #cancelPick { padding: 8px 12px; margin-right: 6px; }

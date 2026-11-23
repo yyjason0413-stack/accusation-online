@@ -1018,7 +1018,7 @@ function finishDrag() {
 function sheetHtml() {
   const ch = view.choice;
   if (!ch || ch.info === 'action') return ui.actsOpen && ch ? actsSheet(ch) : '';
-  if (ui.sheetMin) return `<div class="sheet min"><div class="row"><div class="pr" style="flex:1">${esc(ch.prompt)}</div><button id="sheetMax" class="primary">展開選擇</button></div></div>`;
+  if (ui.sheetMin) return `<div class="sheet min"><div class="row"><div class="pr" style="flex:1">${esc(ch.prompt)}</div>${ch.cancel ? '<button id="cancelPick" class="danger">取消</button>' : ''}<button id="sheetMax" class="primary">展開選擇</button></div></div>`;
   let opts = '';
   if (ch.type === 'ask') opts = ch.options.map((o, i) => `<button class="opt" data-ask="${i}">${o.cardId ? `<img src="${img(o.cardId)}">` : ''}<span>${esc(o.label)}</span>${o.cardId ? `<span class="zoom" data-zoomid="${o.cardId}">查看</span>` : ''}</button>`).join('');
   else opts = ch.options.map((o, i) => `<button class="opt ${ui.sel.includes(i) ? 'on' : ''}" data-pick="${i}"><img src="${img(o.cardId)}"><span>${esc(o.label)}${o.val != null ? `（${o.val}）` : ''}<br><small style="color:#9b8b74">${zoneName(o.zone)}</small></span><span class="zoom" data-zoomid="${o.cardId}">查看</span></button>`).join('');
@@ -1026,8 +1026,9 @@ function sheetHtml() {
   if (ch.type === 'pick') {
     const ok = pickOk(ch);
     const sum = ch.options.some(o => o.val != null) ? ui.sel.reduce((s, i) => s + (ch.options[i].val || 0), 0) : null;
-    foot = `<div class="foot"><button id="sheetMinBtn" class="ghost">看場面</button>${ch.suggest ? '<button id="suggestBtn" class="ghost">自動選擇</button>' : ''}<button id="confirm" class="primary" ${ok ? '' : 'disabled'}>確定（${ui.sel.length}${ch.max > 1 || ch.min !== ch.max ? `／${ch.min === ch.max ? ch.min : ch.min + '~' + ch.max}` : ''}）${sum != null ? ` 合計 ${sum}` : ''}</button></div>`;
+    foot = `<div class="foot">${ch.cancel ? '<button id="cancelPick" class="danger">取消襲擊</button>' : ''}<button id="sheetMinBtn" class="ghost">看場面</button>${ch.suggest ? '<button id="suggestBtn" class="ghost">自動選擇</button>' : ''}<button id="confirm" class="primary" ${ok ? '' : 'disabled'}>確定（${ui.sel.length}${ch.max > 1 || ch.min !== ch.max ? `／${ch.min === ch.max ? ch.min : ch.min + '~' + ch.max}` : ''}）${sum != null ? ` 合計 ${sum}` : ''}</button></div>`;
   } else foot = `<div class="foot"><button id="sheetMinBtn" class="ghost">看場面</button></div>`;
+  if (ch.cancel) foot = foot.replace('<div class="foot">', '<div class="cancelhint">不小心按到？按「取消襲擊」、點空白處或按 Esc，不會消耗行動。</div><div class="foot">');
   const cban = ch.info === 'counter' ? '<div class="cban">⚖ 控訴時機：要展示手牌控訴這個效果嗎？</div>' : ch.info === 'stardust' ? '<div class="cban sdban">✦ 星塵條件達成：要發動星塵效果嗎？</div>' : '';
   return `<div class="sheet ${ch.info === 'counter' ? 'counter' : ch.info === 'stardust' ? 'stardust' : ''}"><div class="grab"></div>${cban}<div class="pr">${esc(ch.prompt)}</div><div class="opts">${opts}</div>${foot}</div>`;
 }
@@ -1055,6 +1056,23 @@ function overHtml() {
     <label class="sub">下一局牌組</label><select id="rdeck" class="sel">${allDecks().filter(d => validate(d.cards).ok).map(d => `<option value="${esc(d.id)}" ${selectedDeck() && selectedDeck().id === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
     <button class="primary" id="rematch">再來一局</button><button id="viewBoard" class="ghost">查看最終盤面</button><button class="ghost" id="toLobby">回大廳</button></div></div>`;
 }
+// 取消宣告中的襲擊（只在引擎標示 cancel 的「選擇襲擊信徒」時可用；確定信徒後就無法取消）
+function cancelAttack() {
+  const ch = view && view.choice;
+  if (!ch || !ch.cancel || ch.player !== seat || ui.busy === ch.seq) return false;
+  ui.intent = null; ui.sel = []; ui.sheetMin = false;
+  intentLog.push({ kind: 'attack', step: 'cancel' });
+  answer('cancel'); toast('已取消襲擊，行動沒有消耗');
+  return true;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && cancelAttack()) e.preventDefault(); });
+document.addEventListener('click', e => {
+  const ch = view && view.choice;
+  if (!ch || !ch.cancel || ch.player !== seat || drag) return;
+  const t = e.target;
+  if (!t.closest || !t.closest('.game') || t.closest('.sheet,.c,button,.opt,.hand,.modal,#modal,[data-zone],a,input,select,.lastlog,#lastlog,[data-zoomid]')) return;
+  cancelAttack();
+});
 function answer(sel) {
   if (!view || !view.choice) return;
   if (ui.busy === view.choice.seq) return; // 防止重複送出
@@ -1073,6 +1091,7 @@ function bindGame() {
   const rd = q('#rdeck'); if (rd) rd.onchange = () => localStorage.setItem(DKSEL, rd.value);
   const on = (id, fn) => { const e = q('#' + id); if (e) e.onclick = fn; };
   on('confirm', () => answer(ui.sel.slice()));
+  on('cancelPick', cancelAttack);
   on('sheetMinBtn', () => { ui.sheetMin = true; render(); });
   on('suggestBtn', () => { const ch = view && view.choice; if (ch && ch.suggest) { ui.sel = ch.suggest.slice(); render(); } });
   on('sheetMax', () => { ui.sheetMin = false; render(); });
