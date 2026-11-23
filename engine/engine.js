@@ -52,7 +52,7 @@ class Game {
     this.eventSeq = 0;
     this.triggers = [];
     // 星塵效果是否改由玩家選擇發動（設計者 2026-11-23 裁定）。舊房間重播時以 false 維持原本的自動發動。
-    this.sdChoice = opts.sdChoice !== false;
+    this.sdChoice = opts.sdChoice !== false; this.volFloor = opts.volFloor !== false;
     const factions = opts.factions || ['白狐神社', '鴉教團'];
     const names = opts.names || ['玩家一', '玩家二'];
     this.P = [0, 1].map(i => this.makePlayer(i, factions[i], names[i], opts.decks && opts.decks[i]));
@@ -281,7 +281,8 @@ class Game {
     if (c.tempAtk && c.tempAtk.turn === this.turnNo) v += c.tempAtk.val;
     return Math.max(0, v);
   }
-  counterVolume(c) { const d = this.def(c); let v = d.volume || 0; if (d.counterVol) v += d.counterVol(this, c); v += this.hookSum('counterVolAll', c); return v; }
+  // 控訴聲量：印刷聲量 + 自身修正 + 全域修正；新規則版本（volFloor）下最低為 0
+  counterVolume(c) { const d = this.def(c); let v = d.volume || 0; if (d.counterVol) v += d.counterVol(this, c); v += this.hookSum('counterVolAll', c); return this.volFloor ? Math.max(0, v) : v; }
   isOffering(c) { return this.def(c).offering && this.active_(c); }
   canCounterWith(c) { const d = this.def(c); return d.type === '信徒' && !d.noCounter && !d.offering && !d.ascend; }
   neverGuilty(c) { return !!this.abil(c, 'neverGuilty') || (c.zone === 'field' && this.attachedWith(c, 'grantNeverGuilty')); }
@@ -926,6 +927,7 @@ class Game {
       if (this.attachedWith(c, 'restrain')) v.restrained = true;
       if (this.isOffering(c)) v.offering = true;
     }
+    if (c.zone === 'hand' && d.type === '信徒' && this.canCounterWith(c)) { const cv = this.counterVolume(c); if (cv !== (DEFS[c.id].volume || 0)) v.cvol = cv; }
     return v;
   }
   view(me) {

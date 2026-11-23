@@ -369,6 +369,7 @@ function cardEl(c, opts = {}) {
   if (c.curGuard != null) badges += `<span class="badge b-guard">守${c.curGuard}</span>`;
   if (c.guilty) badges += `<span class="badge b-guilty">罪惡</span>`;
   if (c.vol != null) badges += `<span class="badge b-st">聲量${c.vol}</span>`;
+  if (c.cvol != null) badges += `<span class="badge ${c.cvol < ((CARDS[c.id] || {}).volume || 0) ? 'b-guilty' : 'b-ready'}">控訴${c.cvol}</span>`;
   if (c.asType) badges += `<span class="badge b-st">寄生→荒野</span>`;
   if (c.guardAt != null && opts.locName) badges += `<span class="badge b-st">駐→${esc(opts.locName)}</span>`;
   if (c.ready) badges += `<span class="badge b-ready">可執行</span>`;
@@ -950,6 +951,7 @@ function moveDrag(e) {
   const dz = $app.querySelector('.dropzone'); if (dz) dz.textContent = d.mode === 'attack' ? (hv ? '放開以襲擊' : '拖到紅框目標上襲擊') : (hv ? `放開打出 · 指定《${esc(nameOf(hv.dataset.id) || '')}》（若效果需要目標）` : '放開以打出');
 }
 const intentLog = window.__intentLog = [];
+window.__dbg = { view: () => view, render: () => render() }; // 測試用（唯讀檢視）
 function endDrag(e) {
   const d = drag; if (!d) return;
   if (!dropOk(e)) return cancelDrag();
@@ -1104,6 +1106,7 @@ function openCard(uid, id) {
   let st = [];
   if (c) {
     if (c.guilty) st.push('罪惡');
+    if (c.cvol != null) st.push(`目前控訴聲量 ${c.cvol}（印刷 ${d.volume || 0}）`);
     if (c.curGuard != null) st.push(`目前守護 ${c.curGuard}`);
     if (c.guardAt != null) { const l = findCard(c.guardAt); st.push('駐守中' + (l ? `：${CARDS[l.c.id].name}` : '')); }
     if (c.curCal != null) st.push(`執行災厄 ${c.curCal}`);

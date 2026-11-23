@@ -26,7 +26,7 @@ const SHOTS = process.argv[3] || '/workspace/accusation/shots';
           if (!/星塵條件達成/.test(txt) || !/發動星塵效果/.test(txt) || !/不發動/.test(txt)) throw new Error('ASSERT stardust sheet text: ' + txt);
           await p.click(yes ? '[data-ask="0"]' : '[data-ask="1"]'); yes ? out.yes++ : out.no++;
           await p.waitForTimeout(400);
-          const log = await p.evaluate(() => view.log.slice(-8).map(l => l.text).join('\n'));
+          let log; try { log = await p.evaluate(() => { const v = window.__dbg.view(); return (v.log || []).slice(-10).map(l => l.text || l).join('\n'); }); } catch (e) { throw new Error('ASSERT cannot read log: ' + e.message); }
           if (!(yes ? /發動 《.+》 的星塵效果/ : /選擇不發動/).test(log)) throw new Error('ASSERT stardust log: ' + log);
           continue;
         }

@@ -93,8 +93,8 @@ export class Room extends DurableObject {
     if (this.r && this.r.game) this.g = this.rebuild(this.r.game);
   }
   rebuild(gs) {
-    // rv（規則版本）：2 起星塵效果改由玩家選擇；舊房間（無 rv）以原本的自動發動重播，避免事件錯位
-    const g = new Game({ seed: gs.seed, decks: gs.decks, names: gs.names, sdChoice: (gs.rv || 1) >= 2 });
+    // rv（規則版本）：2 起星塵效果改由玩家選擇；3 起控訴聲量最低為 0；舊房間（無 rv）以原本的自動發動重播，避免事件錯位
+    const g = new Game({ seed: gs.seed, decks: gs.decks, names: gs.names, sdChoice: (gs.rv || 1) >= 2, volFloor: (gs.rv || 1) >= 3 });
     g.P.forEach((pl, i) => { pl.autoSkipCounter = gs.auto[i]; });
     g.start();
     for (const ev of gs.ev) this.applyEvent(g, ev);
@@ -179,7 +179,7 @@ export class Room extends DurableObject {
   startGame() {
     const s = this.r.seats;
     const gs = { seed: Math.floor(Math.random() * 2 ** 31), decks: [s[0].deck, s[1].deck], names: [s[0].name, s[1].name],
-      auto: s.map(x => x.ai ? true : x.autoSkip !== false), ev: [], rv: 2 };
+      auto: s.map(x => x.ai ? true : x.autoSkip !== false), ev: [], rv: 3 };
     this.r.game = gs; this.r.rematch = null;
     if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
     this.g = this.rebuild(gs);
