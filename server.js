@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
-const { Game, DATA, validateDeck, presetDeck, isAutomated } = require('./engine/engine');
+const { Game, DATA, validateDeck, presetDeck, isAutomated, CARD_FIXES } = require('./engine/engine');
 const { aiAnswer } = require('./engine/bots');
 const { DeckApi, MemoryStore } = require('./lib/decks');
 const DECKS_FILE = process.env.DECKS_FILE || path.join(__dirname, 'data', 'public-decks.json');
@@ -22,7 +22,7 @@ const server = http.createServer((req, res) => {
   let u = decodeURIComponent(req.url.split('?')[0]);
   if (u === '/') u = '/index.html';
   if (u === '/presets.json') { res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-cache' }); return res.end(JSON.stringify(require('./engine/engine').PRESET_DECKS)); }
-  if (u === '/cards.json') { res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-cache' }); return res.end(JSON.stringify(DATA.map(c => Object.assign({ auto: isAutomated(c.id) }, c)))); }
+  if (u === '/cards.json') { res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-cache' }); return res.end(JSON.stringify(DATA.map(c => Object.assign({ auto: isAutomated(c.id) }, c, CARD_FIXES[c.id] || {})))); }
   if (u === '/config.json') { res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-cache' }); return res.end('{"poll":true,"host":"node"}'); }
   if (u === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (u.startsWith('/api/decks')) return deckRoute(req, res, u);
@@ -114,7 +114,7 @@ function scheduleAI(r) {
   }, g.pending.info === 'action' ? 900 : 600);
 }
 function seatDeck(m, fallbackFaction) {
-  if (Array.isArray(m.deck)) { const v = validateDeck(m.deck); if (v.ok) return { deck: m.deck.slice(), faction: v.faction }; return { error: v.errors.join('；') }; }
+  if (Array.isArray(m.deck)) { const v = validateDeck(m.deck, m.deckMode === 'single' || m.deckMode === 'multi' ? m.deckMode : undefined); if (v.ok) return { deck: m.deck.slice(), faction: v.faction }; return { error: v.errors.join('；') }; }
   const f = FACS.includes(m.faction) ? m.faction : fallbackFaction;
   return { deck: presetDeck(f), faction: f };
 }

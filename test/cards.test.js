@@ -212,14 +212,14 @@ test('cro08 烏血醫生：將場上 1 個信徒變為罪惡', () => {
   assert.equal(card(g, 1, 'fox13').guilty, true);
 });
 
-test('cro09 失眠掘墓人：拿回聲量 3 以下信徒；即使有墓園也不觸發該信徒詠頌（原作者裁定）', () => {
-  const g = scen({ players: [{ hand: ['cro09'], discard: ['cro05', 'cro10'], deck: D }, { field: ['fox02'], deck: D }] });
+test('cro09 失眠掘墓人（舊房間 rv<4）：拿回聲量 3 以下信徒；即使有墓園也不觸發該信徒詠頌', () => {
+  const g = scen({ opts: { rules4: false }, players: [{ hand: ['cro09'], discard: ['cro05', 'cro10'], deck: D }, { field: ['fox02'], deck: D }] });
   choose(g, '打出 失眠掘墓人');
   assert.equal(g.pending.options.some(o => o.cardId === 'cro05'), false); // 聲量 4 不可
   pick(g, ['cro10']);
   assert.ok(isAction(g)); // 無墓園：不觸發
   assert.deepEqual(zone(g, 1, 'field'), ['fox02']);
-  const g2 = scen({ players: [{ hand: ['cro09'], field: ['cro20'], discard: ['cro10'], deck: D }, { field: ['fox02'], deck: D }] });
+  const g2 = scen({ opts: { rules4: false }, players: [{ hand: ['cro09'], field: ['cro20'], discard: ['cro10'], deck: D }, { field: ['fox02'], deck: D }] });
   choose(g2, '打出 失眠掘墓人'); pick(g2, ['cro10']);
   assert.ok(isAction(g2));
   assert.deepEqual(zone(g2, 1, 'field'), ['fox02']);
@@ -595,8 +595,8 @@ test('駐守可疊加：多個信徒駐守同一地點，守護相加', () => {
   assert.equal(card(g, 0, 'fox08').guardAt, card(g, 0, 'fox19').uid);
 });
 
-test('被控訴的駐守信徒：留在場上但不能駐守', () => {
-  const g = scen({ factions: F, players: [{ hand: ['fox11'], field: ['fox19'], deck: D }, { hand: ['cro05'], deck: D }] });
+test('被控訴的駐守信徒（舊房間 rv<4）：留在場上但不能駐守', () => {
+  const g = scen({ opts: { rules4: false }, factions: F, players: [{ hand: ['fox11'], field: ['fox19'], deck: D }, { hand: ['cro05'], deck: D }] });
   choose(g, '打出 燈籠巡遊'); choose(g, '鴉仕女', 1);
   assert.ok(isAction(g, 0));
   assert.equal(card(g, 0, 'fox11').zone, 'field');
@@ -651,11 +651,11 @@ test('組牌驗證：預設牌組合法；混搭規則', () => {
   assert.ok(v.ok, v.errors.join());
   assert.equal(v.secondary, '鴉教團');
   const bad1 = ['fox01', 'fox02', 'fox03', 'fox04', ...foxMain.slice(0, 11), ...croMain.slice(0, 9)];
-  assert.match(validateDeck(bad1).errors.join(), /至少 12 張/);
+  assert.match(validateDeck(bad1).errors.join(), /次教團「鴉教團」最多 8 張/); // 11 主 + 9 次
   const exiOnly = ['fox01', 'fox02', 'fox03', 'fox04', ...foxMain.slice(0, 12), 'exi01', 'exi02', 'exi03', 'exi04', 'exi05', 'exi06', 'exi07', 'exi08'];
   assert.ok(validateDeck(exiOnly).ok);
   const twoOther = ['fox01', 'fox02', 'fox03', 'fox04', ...foxMain.slice(0, 12), ...croMain.slice(0, 7), 'dor05'];
-  assert.match(validateDeck(twoOther).errors.join(), /尚未支援|另一個教團/);
+  assert.match(validateDeck(twoOther).errors.join(), /尚未支援|次教團只能選 1 個/);
   const bad2 = ['fox01', 'fox02', 'fox03', 'cro02', ...foxMain];
   assert.match(validateDeck(bad2).errors.join(), /儀式必須/);
   const bad3 = ['fox01', 'cro01', 'fox02', 'fox03', 'fox04', ...foxMain.slice(0, 19)];

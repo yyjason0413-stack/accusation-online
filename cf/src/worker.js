@@ -8,7 +8,7 @@ import INDEX_HTML from '../../public/index.html';
 import APP_JS from '../../public/app.js';
 import STYLE_CSS from '../../public/style.css';
 
-const { Game, DATA, validateDeck, presetDeck, isAutomated, PRESET_DECKS } = engine;
+const { Game, DATA, validateDeck, presetDeck, isAutomated, PRESET_DECKS, CARD_FIXES } = engine;
 const { aiAnswer, randomAnswer } = bots;
 const FACS = ['白狐神社', '鴉教團', '逐光者', '禁忌廚房', '門教團', '瘋人院', '疫病中心', '紫靈山'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -26,7 +26,7 @@ export default {
     const p = url.pathname;
     if (p === '/healthz') return new Response('ok');
     if (p === '/config.json') return new Response(JSON.stringify({ poll: false, host: 'cloudflare' }), { headers: JSON_H });
-    if (p === '/cards.json') return new Response(cardsJson ||= JSON.stringify(DATA.map(c => Object.assign({ auto: isAutomated(c.id) }, c))), { headers: JSON_H });
+    if (p === '/cards.json') return new Response(cardsJson ||= JSON.stringify(DATA.map(c => Object.assign({ auto: isAutomated(c.id) }, c, CARD_FIXES[c.id] || {}))), { headers: JSON_H });
     if (p === '/presets.json') return new Response(presetsJson ||= JSON.stringify(PRESET_DECKS), { headers: JSON_H });
     if (p.startsWith('/api/decks')) {
       const h = withHeaders(req, { 'x-client-ip': req.headers.get('cf-connecting-ip') || '' });
@@ -93,8 +93,8 @@ export class Room extends DurableObject {
     if (this.r && this.r.game) this.g = this.rebuild(this.r.game);
   }
   rebuild(gs) {
-    // rv（規則版本）：2 起星塵效果改由玩家選擇；3 起控訴聲量最低為 0；舊房間（無 rv）以原本的自動發動重播，避免事件錯位
-    const g = new Game({ seed: gs.seed, decks: gs.decks, names: gs.names, sdChoice: (gs.rv || 1) >= 2, volFloor: (gs.rv || 1) >= 3 });
+    // rv（規則版本）：2 起星塵效果改由玩家選擇；3 起控訴聲量最低為 0；4 起鴉司祭聲量 1、調度後洗牌、被控訴詠頌仍可駐守／解構、失眠掘墓人墓園詠頌；舊房間（無 rv）以原本的自動發動重播，避免事件錯位
+    const g = new Game({ seed: gs.seed, decks: gs.decks, names: gs.names, sdChoice: (gs.rv || 1) >= 2, volFloor: (gs.rv || 1) >= 3, rules4: (gs.rv || 1) >= 4 });
     g.P.forEach((pl, i) => { pl.autoSkipCounter = gs.auto[i]; });
     g.start();
     for (const ev of gs.ev) this.applyEvent(g, ev);
@@ -172,14 +172,14 @@ export class Room extends DurableObject {
     }, g.pending.info === 'action' ? 900 : 600);
   }
   seatDeck(m, fallback) {
-    if (Array.isArray(m.deck)) { const v = validateDeck(m.deck); if (v.ok) return { deck: m.deck.slice(), faction: v.faction }; return { error: v.errors.join('；') }; }
+    if (Array.isArray(m.deck)) { const v = validateDeck(m.deck, m.deckMode === 'single' || m.deckMode === 'multi' ? m.deckMode : undefined); if (v.ok) return { deck: m.deck.slice(), faction: v.faction }; return { error: v.errors.join('；') }; }
     const f = FACS.includes(m.faction) ? m.faction : fallback;
     return { deck: presetDeck(f), faction: f };
   }
   startGame() {
     const s = this.r.seats;
     const gs = { seed: Math.floor(Math.random() * 2 ** 31), decks: [s[0].deck, s[1].deck], names: [s[0].name, s[1].name],
-      auto: s.map(x => x.ai ? true : x.autoSkip !== false), ev: [], rv: 3 };
+      auto: s.map(x => x.ai ? true : x.autoSkip !== false), ev: [], rv: 4 };
     this.r.game = gs; this.r.rematch = null;
     if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
     this.g = this.rebuild(gs);

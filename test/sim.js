@@ -8,10 +8,13 @@ function randomDeck(rng) {
   const prim = autos.filter(c => c.faction === L.faction && !['教主', '儀式'].includes(c.type)).map(c => c.id);
   const facs = [...new Set(autos.map(c => c.faction))].filter(f => f !== L.faction && f !== '放逐者');
   const sec = rng() < 0.4 ? null : facs[Math.floor(rng() * facs.length)]; // 40%：其餘全用放逐者
-  const pool2 = autos.filter(c => (c.faction === sec || c.faction === '放逐者') && !['教主', '儀式'].includes(c.type)).map(c => c.id);
+  const exiPool = autos.filter(c => c.faction === '放逐者' && !['教主', '儀式'].includes(c.type)).map(c => c.id);
+  const secPool = sec ? autos.filter(c => c.faction === sec && !['教主', '儀式'].includes(c.type)).map(c => c.id) : [];
   const sh = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const nPrim = rng() < 0.5 ? 12 : 12 + Math.floor(rng() * Math.min(9, prim.length - 11));
-  const main = sh(prim).slice(0, nPrim).concat(sh(pool2).slice(0, 20 - nPrim));
+  // 單一教團：主教團 12~20 + 放逐者；多教團：主教團 ≤ 12、次教團 ≤ 8、其餘放逐者
+  const nPrim = sec ? 12 - Math.floor(rng() * 3) : (rng() < 0.5 ? 12 : 12 + Math.floor(rng() * Math.min(9, prim.length - 11)));
+  const nSec = sec ? Math.min(8, 20 - nPrim) : 0;
+  const main = sh(prim).slice(0, nPrim).concat(sh(secPool).slice(0, nSec)).concat(sh(exiPool).slice(0, 20 - nPrim - nSec));
   const deck = [L.id, ...rit, ...main];
   const v = validateDeck(deck);
   if (!v.ok) throw new Error('random deck invalid ' + v.errors);

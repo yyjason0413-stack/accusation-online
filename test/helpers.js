@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { Game, DEFS } = require('../engine/engine');
 
-function scen(spec, seed = 7) { return new Game({ seed, factions: spec.factions || ['鴉教團', '白狐神社'] }).loadScenario(spec); }
+function scen(spec, seed = 7) { return new Game(Object.assign({ seed, factions: spec.factions || ['鴉教團', '白狐神社'] }, spec.opts || {})).loadScenario(spec); }
 const P = g => g.pending;
 function labels(g) { return g.pending ? g.pending.options.map(o => o.label) : []; }
 // 在 ask 選項中選擇包含 text 的選項

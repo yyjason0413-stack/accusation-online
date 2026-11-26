@@ -53,6 +53,8 @@ class Game {
     this.triggers = [];
     // 星塵效果是否改由玩家選擇發動（設計者 2026-11-23 裁定）。舊房間重播時以 false 維持原本的自動發動。
     this.sdChoice = opts.sdChoice !== false; this.volFloor = opts.volFloor !== false;
+    // rules4（rv4）：鴉司祭聲量 1、調度後洗牌、詠頌被控訴仍可駐守／解構、失眠掘墓人墓園詠頌
+    this.rules4 = opts.rules4 !== false; this.D = this.rules4 ? DEFS_V4 : DEFS;
     const factions = opts.factions || ['白狐神社', '鴉教團'];
     const names = opts.names || ['玩家一', '玩家二'];
     this.P = [0, 1].map(i => this.makePlayer(i, factions[i], names[i], opts.decks && opts.decks[i]));
@@ -74,10 +76,10 @@ class Game {
   newCard(id, owner, zone) { return { uid: this.uidSeq++, id, owner, zone, guilty: false, guardAt: null, deconAt: null, attachTo: null, underOf: null, enteredSeq: 0 }; }
 
   // ---------- 基礎工具 ----------
-  def(c) { return c.morph || DEFS[c.id]; }
+  def(c) { return c.morph || this.D[c.id]; }
   // 《原始樣本-寄生》：信徒改為地點「荒野」，守護為原始聲量
   morphToWild(c) {
-    const d = DEFS[c.id];
+    const d = this.D[c.id];
     c.morphGuilty = c.guilty; c.guilty = false; c.guardAt = null; c.deconAt = null;
     c.morph = { id: d.id, name: d.name, faction: d.faction, type: '地點', locationType: '荒野', guard: d.volume || 0, calamity: 0, symbols: d.symbols || [], effect: '（被改為地點「荒野」）', morphed: true };
     this.log(`${this.cname(c)} 改為地點「荒野」（守護 ${d.volume || 0}）。`);
@@ -517,6 +519,7 @@ class Game {
           for (const c of back) this.move(c, 'deck', { top: false });
           this.log(`${pl.name} 調度了 ${back.length} 張手牌。`);
           this.draw(p, back.length);
+          if (this.rules4) { this.shuffle(pl.deck); this.log(`${pl.name} 的牌庫重新洗牌。`); }
         } else this.log(`${pl.name} 不調度。`);
       }
       // 遊戲開始時的效果（《回歸原始》）
@@ -588,7 +591,7 @@ class Game {
     if ((this.actionsLeft > 0 || free) && this.canAttack(p)) {
       const tag = free ? '（不花費行動）' : '';
       for (const t of this.attackTargets(p)) if (this.canReach(p, t, 0))
-        acts.push({ key: { kind: 'attack', uid: t.uid }, uid: t.uid, cardId: t.id, kind: 'attack', label: `襲擊 ${this.def(t).name}（${this.def(t).type === '地點' ? '守護' : '供品聲量'} ${this.targetValue(t)}）${tag}` });
+        acts.push({ key: { kind: 'attack', uid: t.uid }, uid: t.uid, cardId: t.id, kind: 'attack', label: `襲擊 ${this.def(t).name}${t.morph ? '（被寄生的「荒野」地點）' : ''}（${this.def(t).type === '地點' ? '守護' : '供品聲量'} ${this.targetValue(t)}）${tag}` });
       for (const t of this.crusadeTargets(p)) if (this.canReach(p, t, 0, true))
         acts.push({ key: { kind: 'crusade', uid: t.uid }, uid: t.uid, cardId: t.id, kind: 'crusade', label: `聖戰：襲擊罪惡信徒 ${this.def(t).name}（聲量 ${this.targetValue(t)}）${tag}` });
     }
@@ -687,8 +690,11 @@ class Game {
     this.log(`${this.pname(p)} 打出信徒 ${this.cname(c)}。`);
     if (d.chant) {
       const countered = yield* this.calamityCheck(p, c, d.calamity, 'chant');
-      if (countered) { this.log(c.zone === 'field' ? `${this.cname(c)} 被控訴：詠頌不結算，信徒留在場上（不能啟動駐守／解構）。` : `${this.cname(c)} 被控訴：詠頌不結算。`); return; }
-      yield* this.doChant(p, c);
+      if (countered) {
+        if (!this.rules4) { this.log(c.zone === 'field' ? `${this.cname(c)} 被控訴：詠頌不結算，信徒留在場上（不能啟動駐守／解構）。` : `${this.cname(c)} 被控訴：詠頌不結算。`); return; }
+        // 設計者裁定：被控訴只取消詠頌效果，信徒的駐守／解構照常可以啟動
+        this.log(c.zone === 'field' ? `${this.cname(c)} 被控訴：詠頌不結算（信徒仍可啟動駐守／解構）。` : `${this.cname(c)} 被控訴：詠頌不結算。`);
+      } else yield* this.doChant(p, c);
     }
     yield* this.flushTriggers();
     // 駐守／解構只在「用回合行動打出」時可啟動
@@ -854,7 +860,7 @@ class Game {
     const total = sum(sel) + base + bonus;
     pl.flags.attackBonus = 0;
     pl.flags.attacks = (pl.flags.attacks || 0) + 1;
-    this.log(`⚔ ${pl.name} 以 ${sel.map(c => this.cname(c)).join('、') || '（無信徒）'} ${crusade ? '聖戰' : '襲擊'} ${this.cname(target)}（襲擊聲量 ${total} ≥ ${tv}）。`);
+    this.log(`⚔ ${pl.name} 以 ${sel.map(c => this.cname(c)).join('、') || '（無信徒）'} ${crusade ? '聖戰' : '襲擊'} ${this.cname(target)}${target.morph ? '（地點「荒野」）' : this.def(target).type === '信徒' ? (crusade ? '（罪惡信徒）' : '（供品信徒）') : ''}（襲擊聲量 ${total} ≥ ${tv}）。`);
     const exiler = sel.find(c => this.def(c).attackExile);
     for (const c of sel) this.makeGuilty(c);
     // 「當你襲擊時」（《誘蛾林道》）
@@ -928,12 +934,12 @@ class Game {
       }
       if (this.suppressed(c)) v.suppressed = true;
       if (c.morph) v.asType = '地點';
-      if (d.type === '信徒' && this.vol(c) !== (DEFS[c.id].volume || 0)) v.vol = this.vol(c);
+      if (d.type === '信徒' && this.vol(c) !== (this.D[c.id].volume || 0)) v.vol = this.vol(c);
       if (c.ctrlFrom != null) v.ctrlFrom = c.ctrlFrom;
       if (this.attachedWith(c, 'restrain')) v.restrained = true;
       if (this.isOffering(c)) v.offering = true;
     }
-    if (c.zone === 'hand' && d.type === '信徒' && this.canCounterWith(c)) { const cv = this.counterVolume(c); if (cv !== (DEFS[c.id].volume || 0)) v.cvol = cv; }
+    if (c.zone === 'hand' && d.type === '信徒' && this.canCounterWith(c)) { const cv = this.counterVolume(c); if (cv !== (this.D[c.id].volume || 0)) v.cvol = cv; }
     return v;
   }
   view(me) {
@@ -972,15 +978,20 @@ class Game {
 // ---------- 組牌 ----------
 // 規則：教主 + 固定 3 張儀式，再加 20 張：至少 12 張與教主同教團；其餘（至多 8 張）來自「另一個」教團與任意數量的放逐者。每張限 1 張。
 const DISABLED_CARDS = new Set();
+// 卡片資料修正（以實體卡面為準；rv4 起的新房間使用）
+// 《鴉司祭》cro06：卡面聲量 1（原始資料誤植為 3）
+const CARD_FIXES = { cro06: { volume: 1 } };
+const DEFS_V4 = {};
+for (const id in DEFS) DEFS_V4[id] = CARD_FIXES[id] ? Object.assign({}, DEFS[id], CARD_FIXES[id]) : DEFS[id];
 function isAutomated(id) { const d = DEFS[id]; return !!d && AUTOMATED.has(d.faction) && !DISABLED_CARDS.has(id); }
-// 預設牌組：預設為整個教團；疫病中心的《疫苗研製》需 6 種符號，改搭白狐神社＋放逐者（14 主教團＋6 副）
+// 預設牌組：預設為整個教團；疫病中心的《疫苗研製》需 6 種符號，改搭放逐者（單一教團模式：14 疫病中心＋6 放逐者）
 const PRESET_DECKS = {
   疫病中心: ['vir01', 'vir02', 'vir03', 'vir04', 'vir07', 'vir08', 'vir09', 'vir10', 'vir12', 'vir14', 'vir16', 'vir17', 'vir19', 'vir20', 'vir21', 'vir22', 'vir23', 'vir24',
-    'fox17', 'fox18', 'fox12', 'exi01', 'exi03', 'exi02'],
+    'exi10', 'exi13', 'exi04', 'exi01', 'exi03', 'exi02'],
 };
 function presetDeck(faction) { return PRESET_DECKS[faction] ? PRESET_DECKS[faction].slice() : DATA.filter(c => c.faction === faction).map(c => c.id); }
 const MIN_PRIMARY = 12;
-function validateDeck(ids) {
+function validateDeck(ids, mode) {
   const errors = [];
   if (!Array.isArray(ids)) return { ok: false, errors: ['牌組格式錯誤'] };
   if (ids.length !== 24) errors.push(`牌組需為 24 張（目前 ${ids.length} 張）`);
@@ -997,11 +1008,31 @@ function validateDeck(ids) {
   const rituals = ids.filter(id => DEFS[id].type === '儀式');
   if (rituals.length !== fixedRituals.length || !fixedRituals.every(r => rituals.includes(r))) errors.push(`儀式必須是教主固定的 ${fixedRituals.length} 張：${fixedRituals.map(r => DEFS[r].name).join('、')}`);
   const main = ids.filter(id => !['教主', '儀式'].includes(DEFS[id].type));
-  const prim = main.filter(id => DEFS[id].faction === faction).length;
-  if (prim < MIN_PRIMARY) errors.push(`與教主同教團的卡至少 ${MIN_PRIMARY} 張（目前 ${prim} 張）`);
-  const others = [...new Set(main.map(id => DEFS[id].faction).filter(f => f !== faction && f !== '放逐者'))];
-  if (others.length > 1) errors.push(`另一個教團只能選 1 個（目前：${others.join('、')}）`);
-  return { ok: errors.length === 0, errors, faction, secondary: others[0] || null, primaryCount: prim, mainCount: main.length };
+  const r = deckModeCheck(main.map(id => DEFS[id].faction), faction, mode);
+  errors.push(...r.errors);
+  return { ok: errors.length === 0, errors, faction, mode: r.mode, secondary: r.secondary, primaryCount: r.prim, secondaryCount: r.sec, exileCount: r.exi, mainCount: main.length };
+}
+// 構築規則（參照羊肝組牌網站）：
+//  single 單一教團：主牌組只能用教主的教團＋放逐者（中立）
+//  multi  多教團：主教團 ≤ 12 張、另 1 個次教團 ≤ 8 張；放逐者不計入主／次教團，只受 24 張總數限制
+//  mode 未指定時自動判斷：沒有其他教團 → single，否則 multi
+const DECK_MODES = { single: '單一教團', multi: '多教團' };
+const MULTI_MAX_PRIMARY = 12, MULTI_MAX_SECONDARY = 8;
+function deckModeCheck(factions, primary, mode) {
+  const errors = [];
+  const prim = factions.filter(f => f === primary).length;
+  const exi = factions.filter(f => f === '放逐者').length;
+  const others = [...new Set(factions.filter(f => f !== primary && f !== '放逐者'))];
+  const sec = factions.length - prim - exi;
+  if (mode !== 'single' && mode !== 'multi') mode = others.length ? 'multi' : 'single';
+  if (mode === 'single') {
+    if (others.length) errors.push(`單一教團模式：主牌組只能使用「${primary}」與放逐者的卡（含有：${others.join('、')}）`);
+  } else {
+    if (others.length > 1) errors.push(`多教團模式：次教團只能選 1 個（目前：${others.join('、')}）`);
+    if (prim > MULTI_MAX_PRIMARY) errors.push(`多教團模式：主教團「${primary}」最多 ${MULTI_MAX_PRIMARY} 張（目前 ${prim} 張）`);
+    if (others.length === 1 && sec > MULTI_MAX_SECONDARY) errors.push(`多教團模式：次教團「${others[0]}」最多 ${MULTI_MAX_SECONDARY} 張（目前 ${sec} 張）`);
+  }
+  return { mode, errors, prim, sec, exi, secondary: others.length === 1 ? others[0] : (others[0] || null) };
 }
 
-module.exports = { PRESET_DECKS, Game, DEFS, DATA, GameOver, FACTIONS, AUTOMATED, LEADER_FACTIONS, validateDeck, presetDeck, isAutomated, DISABLED_CARDS, MIN_PRIMARY };
+module.exports = { DECK_MODES, deckModeCheck, MULTI_MAX_PRIMARY, MULTI_MAX_SECONDARY, CARD_FIXES, DEFS_V4, PRESET_DECKS, Game, DEFS, DATA, GameOver, FACTIONS, AUTOMATED, LEADER_FACTIONS, validateDeck, presetDeck, isAutomated, DISABLED_CARDS, MIN_PRIMARY };

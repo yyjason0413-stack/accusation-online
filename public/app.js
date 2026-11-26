@@ -24,35 +24,51 @@ function presets() {
 function userDecks() { try { return JSON.parse(localStorage.getItem(DK) || '[]'); } catch { return []; } }
 function saveUserDecks(d) { localStorage.setItem(DK, JSON.stringify(d)); }
 function allDecks() { return presets().concat(userDecks()); }
-function selectedDeck() { const id = localStorage.getItem(DKSEL); const all = allDecks(); return all.find(d => d.id === id && validate(d.cards).ok) || all.find(d => d.preset && d.cards.includes((FACS.find(f => f.name === ui.faction) || FACS[0]).leader)) || all[0]; }
-function validate(ids) {
+function selectedDeck() { const id = localStorage.getItem(DKSEL); const all = allDecks(); return all.find(d => d.id === id && vd(d).ok) || all.find(d => d.preset && d.cards.includes((FACS.find(f => f.name === ui.faction) || FACS[0]).leader)) || all[0]; }
+// 構築規則（參照羊肝組牌網站；與 engine/engine.js validateDeck 相同）
+//  single 單一教團：主牌組只能用教主的教團＋放逐者
+//  multi  多教團：主教團 ≤ 12、次教團（限 1 個）≤ 8；放逐者不計入主／次教團，只受 24 張總數限制
+const MODE_NAME = { single: '單一教團', multi: '多教團' };
+function deckMode(d) { return d && (d.mode === 'single' || d.mode === 'multi') ? d.mode : autoMode(d ? d.cards : []); }
+function autoMode(ids) {
+  const L = (ids || []).map(id => CARDS[id]).find(c => c && c.type === '教主'); if (!L) return 'single';
+  return (ids || []).some(id => { const c = CARDS[id]; return c && isMain(c) && c.faction !== L.faction && c.faction !== '放逐者'; }) ? 'multi' : 'single';
+}
+function validate(ids, mode) {
   const errors = [];
   if (!CARD_LIST.length) return { ok: false, errors: ['載入中'] };
+  if (mode !== 'single' && mode !== 'multi') mode = autoMode(ids);
   if (ids.length !== 24) errors.push(`牌組需為 24 張（目前 ${ids.length} 張）`);
   if (new Set(ids).size !== ids.length) errors.push('有重複卡牌');
   const cs = ids.map(id => CARDS[id]).filter(Boolean);
   const na = cs.filter(c => !c.auto);
   if (na.length) errors.push('尚未支援的卡：' + na.map(c => c.name).join('、'));
   const leaders = cs.filter(c => c.type === '教主');
-  if (leaders.length !== 1) { errors.push(`需要剛好 1 張教主（目前 ${leaders.length} 張）`); return { ok: false, errors, primaryCount: 0, mainCount: cs.filter(isMain).length }; }
+  if (leaders.length !== 1) { errors.push(`需要剛好 1 張教主（目前 ${leaders.length} 張）`); return { ok: false, errors, mode, primaryCount: 0, secondaryCount: 0, exileCount: 0, mainCount: cs.filter(isMain).length }; }
   const faction = leaders[0].faction;
   const fixed = CARD_LIST.filter(c => c.faction === faction && c.type === '儀式').map(c => c.id);
   const rit = cs.filter(c => c.type === '儀式').map(c => c.id);
   if (rit.length !== fixed.length || !fixed.every(r => rit.includes(r))) errors.push('儀式必須是教主固定的 3 張');
   const main = cs.filter(isMain);
   const prim = main.filter(c => c.faction === faction).length;
-  if (prim < 12) errors.push(`與教主同教團的卡至少 12 張（目前 ${prim} 張）`);
-  const secN = main.filter(c => c.faction !== faction).length;
-  if (secN > 8) errors.push(`其他來源（另一個教團＋放逐者）至多 8 張（目前 ${secN} 張）`);
+  const exi = main.filter(c => c.faction === '放逐者').length;
   const others = [...new Set(main.map(c => c.faction).filter(f => f !== faction && f !== '放逐者'))];
-  if (others.length > 1) errors.push(`另一個教團只能選 1 個（目前：${others.join('、')}）`);
-  return { ok: !errors.length, errors, faction, secondary: others[0] || null, primaryCount: prim, mainCount: main.length };
+  const sec = main.length - prim - exi;
+  if (mode === 'single') {
+    if (others.length) errors.push(`單一教團模式：主牌組只能使用「${faction}」與放逐者的卡（含有：${others.join('、')}）`);
+  } else {
+    if (others.length > 1) errors.push(`多教團模式：次教團只能選 1 個（目前：${others.join('、')}）`);
+    if (prim > 12) errors.push(`多教團模式：主教團「${faction}」最多 12 張（目前 ${prim} 張）`);
+    if (others.length === 1 && sec > 8) errors.push(`多教團模式：次教團「${others[0]}」最多 8 張（目前 ${sec} 張）`);
+  }
+  return { ok: !errors.length, errors, faction, mode, secondary: others[0] || null, primaryCount: prim, secondaryCount: sec, exileCount: exi, mainCount: main.length };
 }
+const vd = d => validate(d.cards, deckMode(d));
 const autoSkip = () => localStorage.getItem('accusation.autoSkip') !== '0';
 function deckPayload() {
   const d = CARD_LIST.length ? selectedDeck() : null;
-  if (!d || !validate(d.cards).ok) return { faction: ui.faction, autoSkip: autoSkip() };
-  return { deck: d.cards, autoSkip: autoSkip() };
+  if (!d || !vd(d).ok) return { faction: ui.faction, autoSkip: autoSkip() };
+  return { deck: d.cards, deckMode: deckMode(d), autoSkip: autoSkip() };
 }
 
 // ---------- 連線 ----------
@@ -159,9 +175,9 @@ function footerHtml() {
 function lobby() {
   const joinCode = (params.get('room') || '').toUpperCase();
   const sd = selectedDeck();
-  const sdv = sd ? validate(sd.cards) : null;
+  const sdv = sd ? vd(sd) : null;
   const leader = sd ? sd.cards.find(id => (CARDS[id] || {}).type === '教主') : null;
-  const facHtml = sd ? `<div class="deckpick">${leader ? `<img src="${img(leader)}" alt="">` : ''}<div style="flex:1"><div class="ztitle" style="font-size:16px">${esc(sd.name)}</div><div class="sub" style="text-align:left">${esc(sdv && sdv.faction || '')}${sdv && sdv.secondary ? ' ＋ ' + esc(sdv.secondary) : ''} · 24 張</div></div><button id="decks">換牌組／組牌</button></div>
+  const facHtml = sd ? `<div class="deckpick">${leader ? `<img src="${img(leader)}" alt="">` : ''}<div style="flex:1"><div class="ztitle" style="font-size:16px">${esc(sd.name)}</div><div class="sub" style="text-align:left">${sdv ? `<span class="mtag">${MODE_NAME[sdv.mode] || ''}</span> ` : ''}${esc(sdv && sdv.faction || '')}${sdv && sdv.secondary ? ' ＋ ' + esc(sdv.secondary) : ''} · 24 張</div></div><button id="decks">換牌組／組牌</button></div>
     <label class="row" style="gap:8px;font-size:13px"><input type="checkbox" id="autoSkip" style="width:auto" ${autoSkip() ? 'checked' : ''}>沒有可控訴的卡時自動跳過</label>
     <div class="sub" style="text-align:left">關閉時，即使沒有可控訴的卡也會詢問你（只能選不控訴），對手無法從等待時間推測你的手牌。</div>
     ${settingsHtml('1')}` : '';
@@ -215,8 +231,9 @@ async function api(method, path, body, headers = {}) {
   if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
   return j;
 }
-function publishForm(cards, name) {
-  const v = validate(cards); if (!v.ok) return toast('牌組不合法，無法公開');
+function publishForm(cards, name, mode) {
+  mode = mode === 'single' || mode === 'multi' ? mode : autoMode(cards);
+  const v = validate(cards, mode); if (!v.ok) return toast('牌組不合法，無法公開');
   showModal(`<div class="ztitle">儲存為公開牌組</div><div class="sub" style="text-align:left">公開後所有玩家都能檢視與使用這副牌組。只有這台裝置可以刪除它。</div>
     <label>牌組名稱（最多 20 字）</label><input id="pbName" maxlength="20" value="${esc(name || '')}">
     <label>作者暱稱（最多 12 字）</label><input id="pbAuthor" maxlength="12" value="${esc(localStorage.getItem('accusation.pubAuthor') || ui.name || '')}">
@@ -227,7 +244,7 @@ function publishForm(cards, name) {
     if (!n || !a) return toast('請填寫名稱與作者暱稱');
     b.disabled = true;
     try {
-      const r = await api('POST', '/api/decks', { name: n, author: a, desc: ds, cards, authorToken: authorToken() });
+      const r = await api('POST', '/api/decks', { name: n, author: a, desc: ds, cards, mode, authorToken: authorToken() });
       const t = pubTokens(); t[r.deck.id] = r.editToken; localStorage.setItem(PUBTOK, JSON.stringify(t));
       localStorage.setItem('accusation.pubAuthor', a);
       hideModal(); toast('已公開！'); ui.pub = { ...(ui.pub || {}), sort: 'new' }; ui.screen = 'pub'; render();
@@ -250,7 +267,7 @@ function pubScreen() {
     const box = document.getElementById('pubList'); if (!box || ui.screen !== 'pub') return;
     P.cache = Object.fromEntries(r.decks.map(d => [d.id, d]));
     box.innerHTML = r.decks.length ? r.decks.map(d => `<div class="deckpick pubdeck" data-pid="${esc(d.id)}"><img src="${img(d.leader)}"><div style="flex:1;min-width:0"><div style="font-weight:700">${esc(d.name)}${my[d.id] ? ' <span class="pill ok">我的</span>' : ''}</div>
-      <div class="sub" style="text-align:left">${esc(d.faction)}${d.secondary ? ' ＋ ' + esc(d.secondary) : ''} · ${esc(d.author)} · 使用 ${d.uses} 次 · ${new Date(d.created).toLocaleDateString('zh-TW')}</div>
+      <div class="sub" style="text-align:left"><span class="mtag">${MODE_NAME[deckMode(d)]}</span> ${esc(d.faction)}${d.secondary ? ' ＋ ' + esc(d.secondary) : ''} · ${esc(d.author)} · 使用 ${d.uses} 次 · ${new Date(d.created).toLocaleDateString('zh-TW')}</div>
       ${d.desc ? `<div class="pdesc">${esc(d.desc)}</div>` : ''}</div></div>`).join('') : '<div class="sub">還沒有公開牌組。到「牌組」裡把你組好的牌組公開吧！</div>';
     box.querySelectorAll('[data-pid]').forEach(el => el.onclick = () => pubDetail(P.cache[el.dataset.pid]));
   }).catch(e => { const box = document.getElementById('pubList'); if (box) box.innerHTML = `<div class="errline">無法載入：${esc(e.message)}</div>`; });
@@ -259,19 +276,19 @@ function sortCards(ids) { const ord = { 教主: 0, 儀式: 1 }; return ids.slice
 function pubDetail(d) {
   if (!d) return;
   const tok = pubTokens()[d.id];
-  showModal(`<div class="ztitle">${esc(d.name)}</div><div class="sub" style="text-align:left">${esc(d.faction)}${d.secondary ? ' ＋ ' + esc(d.secondary) : ''} · 作者 ${esc(d.author)} · 使用 ${d.uses} 次</div>
+  showModal(`<div class="ztitle">${esc(d.name)}</div><div class="sub" style="text-align:left"><span class="mtag">${MODE_NAME[deckMode(d)]}</span> ${esc(d.faction)}${d.secondary ? ' ＋ ' + esc(d.secondary) : ''} · 作者 ${esc(d.author)} · 使用 ${d.uses} 次</div>
     ${d.desc ? `<div class="pdesc full">${esc(d.desc)}</div>` : ''}
     <div class="grid pubgrid">${sortCards(d.cards).map(id => `<div class="c bc" data-zoomid="${id}"><img src="${img(id)}" loading="lazy" alt="${esc((CARDS[id] || {}).name || id)}"></div>`).join('')}</div>
     <div class="acts"><button class="primary" id="pdUse">使用這副牌組</button><button id="pdCopy">複製到我的牌組編輯</button>${tok ? '<button class="danger" id="pdDel">刪除（我公開的）</button>' : ''}<button class="ghost" data-close>關閉</button></div>`);
   $modal.querySelectorAll('[data-zoomid]').forEach(el => el.onclick = () => { const id = el.dataset.zoomid; openCard(null, id); });
   document.getElementById('pdUse').onclick = () => {
-    const ds = userDecks(); const id = 'pub-' + d.id; const deck = { id, name: d.name, cards: d.cards.slice(), pub: d.id };
+    const ds = userDecks(); const id = 'pub-' + d.id; const deck = { id, name: d.name, cards: d.cards.slice(), pub: d.id, mode: deckMode(d) };
     const i = ds.findIndex(x => x.id === id); if (i >= 0) ds[i] = deck; else ds.push(deck);
     saveUserDecks(ds); localStorage.setItem(DKSEL, id);
     api('POST', `/api/decks/${encodeURIComponent(d.id)}/use`).catch(() => {});
     hideModal(); toast(`已選用「${d.name}」`); ui.screen = room ? (room.status === 'waiting' ? 'waiting' : 'game') : 'lobby'; render();
   };
-  document.getElementById('pdCopy').onclick = () => { hideModal(); ui.edit = { id: 'u' + Date.now(), name: d.name.slice(0, 14) + ' 改', cards: d.cards.slice(), tab: 'primary' }; ui.screen = 'edit'; render(); };
+  document.getElementById('pdCopy').onclick = () => { hideModal(); ui.edit = { id: 'u' + Date.now(), name: d.name.slice(0, 14) + ' 改', cards: d.cards.slice(), tab: 'primary', mode: deckMode(d) }; ui.screen = 'edit'; render(); };
   const del = document.getElementById('pdDel');
   if (del) del.onclick = async () => {
     if (!confirm('確定要刪除這副公開牌組？')) return;
@@ -279,40 +296,61 @@ function pubDetail(d) {
     catch (e) { toast('刪除失敗：' + e.message); }
   };
 }
+function chooseModeForNew() {
+  showModal(`<div class="ztitle">選擇構築規則</div><div class="sub" style="text-align:left">先選規則再組牌，之後在編輯畫面也可以切換。</div>
+    <button class="modebtn" data-newmode="single"><b>單一教團</b><span>主牌只能用教主的教團＋放逐者（中立）卡，20 張主牌。</span></button>
+    <button class="modebtn" data-newmode="multi"><b>多教團</b><span>主教團最多 12 張、次教團（1 個）最多 8 張，可搭配放逐者；放逐者不計入主／次教團。</span></button>
+    <button class="ghost" data-close>取消</button>`);
+  $modal.querySelectorAll('[data-newmode]').forEach(b => b.onclick = () => { hideModal(); ui.edit = { id: 'u' + Date.now(), name: '我的牌組', cards: [], tab: 'primary', mode: b.dataset.newmode }; ui.screen = 'edit'; render(); });
+}
 function decksScreen() {
   const sel = selectedDeck();
   $app.innerHTML = `<div class="lobby"><div class="row"><button id="back">‹ 返回</button><h1 style="flex:1;font-size:22px;letter-spacing:3px">牌組</h1><button class="primary" id="newDeck">＋ 新牌組</button></div>
     <button id="pubBrowse">🌐 瀏覽公開牌組</button>
-    ${allDecks().map(d => { const v = validate(d.cards); const L = d.cards.find(id => (CARDS[id] || {}).type === '教主');
+    ${allDecks().map(d => { const v = vd(d); const L = d.cards.find(id => (CARDS[id] || {}).type === '教主');
       return `<div class="deckpick ${sel && sel.id === d.id ? 'on' : ''}">${L ? `<img src="${img(L)}">` : '<div class="back"></div>'}<div style="flex:1"><div style="font-weight:700">${esc(d.name)}</div>
-      <div class="sub" style="text-align:left">${v.ok ? `${esc(v.faction)}${v.secondary ? ' ＋ ' + esc(v.secondary) : ''}` : `<span style="color:#e08a7a">不合法：${esc(v.errors[0] || '')}</span>`}</div>
+      <div class="sub" style="text-align:left"><span class="mtag">${MODE_NAME[v.mode] || ''}</span> ${v.ok ? `${esc(v.faction)}${v.secondary ? ' ＋ ' + esc(v.secondary) : ''}` : `<span style="color:#e08a7a">不合法：${esc(v.errors[0] || '')}</span>`}</div>
       <div class="row" style="margin-top:6px;flex-wrap:wrap">${v.ok ? `<button class="primary" data-use="${esc(d.id)}">${sel && sel.id === d.id ? '使用中' : '使用'}</button>` : ''}
       ${v.ok && !d.preset && !d.pub ? `<button data-pub="${esc(d.id)}">公開</button>` : ''}${d.preset ? `<button data-copy="${esc(d.id)}">複製來編輯</button>` : `<button data-edit="${esc(d.id)}">編輯</button><button class="danger" data-del="${esc(d.id)}">刪除</button>`}</div></div></div>`; }).join('')}
-    <div class="sub">組牌規則：教主＋固定 3 張儀式，再加 20 張：至少 12 張與教主同教團；其餘至多 8 張，可來自另一個教團（限 1 個）與任意張放逐者。也可以 20 張全用主教團。每張限 1 張。</div></div>`;
+    <div class="sub">組牌規則：教主＋固定 3 張儀式＋20 張主牌，共 24 張，每張限 1 張。<br>【單一教團】主牌只能用教主的教團與放逐者（中立）。<br>【多教團】主教團最多 12 張、另 1 個次教團最多 8 張，可搭配放逐者；放逐者不計入主／次教團。</div></div>`;
   document.getElementById('back').onclick = () => { ui.screen = room ? (room.status === 'waiting' ? 'waiting' : 'game') : 'lobby'; render(); };
-  document.getElementById('newDeck').onclick = () => { ui.edit = { id: 'u' + Date.now(), name: '我的牌組', cards: [], tab: 'primary' }; ui.screen = 'edit'; render(); };
+  document.getElementById('newDeck').onclick = chooseModeForNew;
   $app.querySelectorAll('[data-use]').forEach(b => b.onclick = () => { localStorage.setItem(DKSEL, b.dataset.use); ui.screen = 'lobby'; render(); });
   document.getElementById('pubBrowse').onclick = () => { ui.screen = 'pub'; render(); };
-  $app.querySelectorAll('[data-pub]').forEach(b => b.onclick = () => { const d = userDecks().find(x => x.id === b.dataset.pub); if (d) publishForm(d.cards, d.name); });
-  $app.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { const d = allDecks().find(x => x.id === b.dataset.copy); ui.edit = { id: 'u' + Date.now(), name: d.name.replace('（預設）', '') + ' 改', cards: d.cards.slice(), tab: 'primary' }; ui.screen = 'edit'; render(); });
-  $app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const d = userDecks().find(x => x.id === b.dataset.edit); ui.edit = { id: d.id, name: d.name, cards: d.cards.slice(), tab: 'primary' }; ui.screen = 'edit'; render(); });
+  $app.querySelectorAll('[data-pub]').forEach(b => b.onclick = () => { const d = userDecks().find(x => x.id === b.dataset.pub); if (d) publishForm(d.cards, d.name, deckMode(d)); });
+  $app.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { const d = allDecks().find(x => x.id === b.dataset.copy); ui.edit = { id: 'u' + Date.now(), name: d.name.replace('（預設）', '') + ' 改', cards: d.cards.slice(), tab: 'primary', mode: deckMode(d) }; ui.screen = 'edit'; render(); });
+  $app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const d = userDecks().find(x => x.id === b.dataset.edit); ui.edit = { id: d.id, name: d.name, cards: d.cards.slice(), tab: 'primary', mode: deckMode(d) }; ui.screen = 'edit'; render(); });
   $app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('刪除這個牌組？')) { saveUserDecks(userDecks().filter(x => x.id !== b.dataset.del)); render(); } });
+}
+// 加入卡片前依構築規則檢查（與羊肝組牌網站相同：超過上限或第三教團直接拒絕）
+function addDenied(e, id, fac) {
+  const c = CARDS[id]; if (!c || !fac || !isMain(c) || c.faction === '放逐者') return null;
+  const main = e.cards.map(x => CARDS[x]).filter(x => x && isMain(x));
+  if (e.mode === 'single') return c.faction !== fac ? `單一教團模式：主牌只能使用「${fac}」與放逐者的卡` : null;
+  if (c.faction === fac) return main.filter(x => x.faction === fac).length >= 12 ? `多教團模式：主教團「${fac}」已達 12 張上限` : null;
+  const sec = [...new Set(main.map(x => x.faction).filter(f => f !== fac && f !== '放逐者'))];
+  if (sec.length && !sec.includes(c.faction)) return `多教團模式：次教團只能 1 個（已選「${sec[0]}」）`;
+  return main.filter(x => x.faction === c.faction).length >= 8 ? `多教團模式：次教團「${c.faction}」已達 8 張上限` : null;
 }
 function editScreen() {
   const e = ui.edit;
-  const v = validate(e.cards);
+  if (e.mode !== 'single' && e.mode !== 'multi') e.mode = autoMode(e.cards);
+  const v = validate(e.cards, e.mode);
   const leaderId = e.cards.find(id => (CARDS[id] || {}).type === '教主');
   const fac = leaderId ? CARDS[leaderId].faction : null;
   const leaders = CARD_LIST.filter(c => c.type === '教主' && c.auto);
   const factions = [...new Set(CARD_LIST.filter(c => c.auto).map(c => c.faction))];
-  const tabs = fac ? [['primary', fac + '（主）'], ...factions.filter(f => f !== fac).map(f => [f, f])] : [];
-  const tab = e.tab === 'primary' || !factions.includes(e.tab) ? 'primary' : e.tab;
+  const tabs = fac ? [['primary', fac + '（主）'], ...factions.filter(f => f !== fac && (e.mode === 'multi' || f === '放逐者')).map(f => [f, f === '放逐者' ? '放逐者（中立）' : f])] : [];
+  const tab = e.tab === 'primary' || !tabs.some(t => t[0] === e.tab) ? 'primary' : e.tab;
   const pool = fac ? CARD_LIST.filter(c => c.auto && isMain(c) && c.faction === (tab === 'primary' ? fac : tab)) : [];
   const ritu = fac ? CARD_LIST.filter(c => c.faction === fac && c.type === '儀式') : [];
   const mainN = v.mainCount || 0;
   $app.innerHTML = `<div class="builder">
     <div class="bhead"><div class="row"><button id="cancel">‹</button><input id="dname" value="${esc(e.name)}" maxlength="16"><button class="primary" id="save">儲存</button></div>
-      <div class="row bstat"><span class="pill ${e.cards.length === 24 ? 'ok' : ''}">總數 ${e.cards.length}/24</span><span class="pill ${(v.primaryCount || 0) >= 12 ? 'ok' : ''}">主教團 ${v.primaryCount || 0}（≥12）</span><span class="pill ${mainN - (v.primaryCount || 0) <= 8 ? 'ok' : ''}">其他 ${Math.max(0, mainN - (v.primaryCount || 0))}（≤8）</span><span class="pill">另一教團：${esc(v.secondary || '—')}</span><span class="pill">牌庫主牌 ${mainN}/20</span></div>
+      <div class="row modesw"><span class="sub" style="margin:0">構築規則</span><button data-mode="single" class="${e.mode === 'single' ? 'primary' : ''}">單一教團</button><button data-mode="multi" class="${e.mode === 'multi' ? 'primary' : ''}">多教團</button></div>
+      <div class="row bstat"><span class="pill ${e.cards.length === 24 ? 'ok' : ''}">總數 ${e.cards.length}/24</span><span class="pill">主牌 ${mainN}/20</span>${e.mode === 'multi'
+        ? `<span class="pill ${(v.primaryCount || 0) <= 12 ? 'ok' : 'bad'}">主教團 ${v.primaryCount || 0}（≤12）</span><span class="pill ${(v.secondaryCount || 0) <= 8 ? 'ok' : 'bad'}">次教團${v.secondary ? '「' + esc(v.secondary) + '」' : ''} ${v.secondaryCount || 0}（≤8）</span>`
+        : `<span class="pill ok">主教團 ${v.primaryCount || 0}</span>`}<span class="pill">放逐者 ${v.exileCount || 0}（不限）</span></div>
       ${v.ok ? '<div class="okline">✓ 牌組合法，可以使用 <button id="publish" class="mini">儲存為公開牌組</button></div>' : `<div class="errline">${v.errors.map(esc).join('<br>')}</div>`}</div>
     <div class="bbody">
       <div class="zone-label">1. 選擇教主（自動帶入固定 3 張儀式）</div>
@@ -326,10 +364,10 @@ function editScreen() {
   const q = s => document.getElementById(s);
   q('dname').oninput = ev => { e.name = ev.target.value; };
   q('cancel').onclick = () => { ui.screen = 'decks'; render(); };
-  if (q('publish')) q('publish').onclick = () => { q('save').onclick(); publishForm(e.cards.slice(), e.name.trim()); };
+  if (q('publish')) q('publish').onclick = () => { q('save').onclick(); publishForm(e.cards.slice(), e.name.trim(), e.mode); };
   q('save').onclick = () => {
     const ds = userDecks(); const i = ds.findIndex(d => d.id === e.id);
-    const d = { id: e.id, name: e.name.trim() || '我的牌組', cards: e.cards.slice() };
+    const d = { id: e.id, name: e.name.trim() || '我的牌組', cards: e.cards.slice(), mode: e.mode };
     if (i >= 0) ds[i] = d; else ds.push(d);
     saveUserDecks(ds);
     if (v.ok) localStorage.setItem(DKSEL, d.id);
@@ -342,13 +380,14 @@ function editScreen() {
     e.cards = [L.id, ...CARD_LIST.filter(c => c.faction === L.faction && c.type === '儀式').map(c => c.id), ...keep]; e.tab = 'primary'; render();
   });
   $app.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => { e.tab = el.dataset.tab; render(); });
+  $app.querySelectorAll('[data-mode]').forEach(el => el.onclick = () => { e.mode = el.dataset.mode; if (e.mode === 'single') { const bad = e.cards.filter(id => { const c = CARDS[id]; return c && isMain(c) && c.faction !== fac && c.faction !== '放逐者'; }); if (bad.length) toast(`單一教團模式不能使用其他教團的卡（${bad.length} 張），請移除`, 3500); } render(); });
   $app.querySelectorAll('[data-card]').forEach(el => el.onclick = () => {
     const id = el.dataset.card, i = e.cards.indexOf(id);
-    if (i >= 0) e.cards.splice(i, 1); else { if (e.cards.length >= 24) return toast('已滿 24 張'); e.cards.push(id); }
+    if (i >= 0) e.cards.splice(i, 1); else { if (e.cards.length >= 24) return toast('已滿 24 張'); const why = addDenied(e, id, fac); if (why) return toast(why); e.cards.push(id); }
     const y = window.scrollY; render(); window.scrollTo(0, y);
   });
   $app.querySelectorAll('[data-all]').forEach(el => el.onclick = () => {
-    for (const c of pool) { const i = e.cards.indexOf(c.id); if (el.dataset.all === '1') { if (i < 0 && e.cards.length < 24) e.cards.push(c.id); } else if (i >= 0) e.cards.splice(i, 1); }
+    for (const c of pool) { const i = e.cards.indexOf(c.id); if (el.dataset.all === '1') { if (i < 0 && e.cards.length < 24 && !addDenied(e, c.id, fac)) e.cards.push(c.id); } else if (i >= 0) e.cards.splice(i, 1); }
     render();
   });
 }
@@ -987,7 +1026,7 @@ function applyIntent() {
   if (ch.type === 'pick') {
     ui.intent = null;
     const i = ch.options.findIndex(o => o.uid === it.uid);
-    if (i < 0) { intentLog.push({ kind: it.kind, step: 'invalid' }); if (it.kind === 'target') toast('拖曳的卡不是這個效果可選的目標，請在下方選擇'); return; }
+    if (i < 0) { intentLog.push({ kind: it.kind, step: 'invalid' }); if (it.kind === 'target') toast('拖曳的卡不是這個效果可選的目標，請在下方選擇'); else toast(/^聖戰/.test(ch.prompt) ? '這個信徒沒有「聖戰」，不能參與聖戰；請在下方選擇聖戰信徒' : '這個信徒不能參與這次襲擊，請在下方選擇', 3200); return; }
     ui.sel = [i];
     if (it.kind === 'target') {
       if (ch.max === 1 && pickOk(ch)) { intentLog.push({ kind: 'target', step: 'auto' }); setTimeout(() => { if (view && view.choice && view.choice.seq === ch.seq) answer([i]); }, 0); }
@@ -1053,7 +1092,7 @@ function overHtml() {
   const win = view.winner === seat;
   const meReady = false;
   return `<div class="over"><div class="mbox" style="text-align:center"><div class="ztitle" style="font-size:26px">${win ? '🏆 勝利！' : '敗北'}</div><div>${esc(view.winReason)}</div>
-    <label class="sub">下一局牌組</label><select id="rdeck" class="sel">${allDecks().filter(d => validate(d.cards).ok).map(d => `<option value="${esc(d.id)}" ${selectedDeck() && selectedDeck().id === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
+    <label class="sub">下一局牌組</label><select id="rdeck" class="sel">${allDecks().filter(d => vd(d).ok).map(d => `<option value="${esc(d.id)}" ${selectedDeck() && selectedDeck().id === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
     <button class="primary" id="rematch">再來一局</button><button id="viewBoard" class="ghost">查看最終盤面</button><button class="ghost" id="toLobby">回大廳</button></div></div>`;
 }
 // 取消宣告中的襲擊（只在引擎標示 cancel 的「選擇襲擊信徒」時可用；確定信徒後就無法取消）

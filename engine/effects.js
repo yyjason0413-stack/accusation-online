@@ -69,8 +69,13 @@ const EFFECTS = {
   },
   cro09: {
     *chant(g, p) {
-      // 原作者裁定：拿回手的信徒不觸發詠頌（即使場上有墓園）。
-      yield* returnFromDiscard(g, p, c => T(g, c) === '信徒' && (g.vol(c)) <= 3, '《失眠掘墓人》：將棄牌區 1 個聲量 3 以下的信徒拿回手');
+      const c = yield* returnFromDiscard(g, p, c => T(g, c) === '信徒' && (g.vol(c)) <= 3, '《失眠掘墓人》：將棄牌區 1 個聲量 3 以下的信徒拿回手');
+      // 設計者裁定（rv4）：若你場上有「墓園」，觸發拿回手的信徒的詠頌效果（舊房間維持不觸發）
+      if (!c || !g.rules4) return;
+      if (!g.countLocType(p, '墓園')) { g.log('《失眠掘墓人》：你場上沒有「墓園」，不觸發該信徒的詠頌。'); return; }
+      if (!g.def(c).chant) { g.log(`《失眠掘墓人》：${g.cname(c)} 沒有詠頌效果。`); return; }
+      g.log(`《失眠掘墓人》：你場上有「墓園」，觸發 ${g.cname(c)} 的詠頌效果。`);
+      yield* g.doChant(p, c);
     },
   },
   cro10: {

@@ -7,7 +7,7 @@ const { aiAnswer, randomAnswer } = require('../engine/bots');
 const FACS = ['白狐神社', '鴉教團', '逐光者', '禁忌廚房', '門教團', '瘋人院', '疫病中心', '紫靈山'];
 
 function build(gs) {
-  const g = new Game({ seed: gs.seed, decks: gs.decks, names: ['A', 'B'], sdChoice: (gs.rv || 1) >= 2, volFloor: (gs.rv || 1) >= 3 });
+  const g = new Game({ seed: gs.seed, decks: gs.decks, names: ['A', 'B'], sdChoice: (gs.rv || 1) >= 2, volFloor: (gs.rv || 1) >= 3, rules4: (gs.rv || 1) >= 4 });
   g.P.forEach((pl, i) => { pl.autoSkipCounter = gs.auto[i]; });
   g.start();
   for (const ev of gs.ev) {
@@ -20,7 +20,7 @@ test('seed + event log replays to identical state for all factions', () => {
   let sdAsks = 0, cancels = 0;
   for (let n = 0; n < 48; n++) {
     const f0 = FACS[n % 8], f1 = FACS[(n * 3 + 1) % 8];
-    const gs = { seed: 1000 + n, decks: [presetDeck(f0), presetDeck(f1)], auto: [n % 2 === 0, true], ev: [], rv: [3, 2, 3, 1][n % 4] };
+    const gs = { seed: 1000 + n, decks: [presetDeck(f0), presetDeck(f1)], auto: [n % 2 === 0, true], ev: [], rv: [4, 2, 3, 1, 4, 4][n % 6] };
     const g = build(gs);
     let steps = 0;
     while (g.pending && steps++ < 4000) {
