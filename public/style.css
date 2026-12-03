@@ -272,3 +272,5 @@ button.mini { width: auto; padding: 3px 10px; font-size: 12px; margin-left: 8px;
 .modesw { gap: 6px; align-items: center; margin: 4px 0; }
 .modesw button { padding: 6px 12px; }
 .pill.bad { background: #6b2620; color: #fff; }
+
+.mtag.official { background: #2a3a28; color: #c8e0b0; border-color: #4a6b3a; }

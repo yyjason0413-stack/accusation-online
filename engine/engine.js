@@ -984,12 +984,20 @@ const CARD_FIXES = { cro06: { volume: 1 } };
 const DEFS_V4 = {};
 for (const id in DEFS) DEFS_V4[id] = CARD_FIXES[id] ? Object.assign({}, DEFS[id], CARD_FIXES[id]) : DEFS[id];
 function isAutomated(id) { const d = DEFS[id]; return !!d && AUTOMATED.has(d.faction) && !DISABLED_CARDS.has(id); }
-// 預設牌組：預設為整個教團；疫病中心的《疫苗研製》需 6 種符號，改搭放逐者（單一教團模式：14 疫病中心＋6 放逐者）
+// 預設牌組：預設為整個教團；疫病中心的《疫苗研製》需 6 種符號，官方預組搭白狐神社＋放逐者（14 主教團＋3 白狐＋3 放逐者）。
+// 8 個官方預組一律可用，不受構築張數限制；玩家自行改過的複製則走一般規則。
 const PRESET_DECKS = {
   疫病中心: ['vir01', 'vir02', 'vir03', 'vir04', 'vir07', 'vir08', 'vir09', 'vir10', 'vir12', 'vir14', 'vir16', 'vir17', 'vir19', 'vir20', 'vir21', 'vir22', 'vir23', 'vir24',
-    'exi10', 'exi13', 'exi04', 'exi01', 'exi03', 'exi02'],
+    'fox17', 'fox18', 'fox12', 'exi01', 'exi03', 'exi02'],
 };
 function presetDeck(faction) { return PRESET_DECKS[faction] ? PRESET_DECKS[faction].slice() : DATA.filter(c => c.faction === faction).map(c => c.id); }
+function officialPresetKey(ids) {
+  if (!Array.isArray(ids) || ids.length !== 24) return null;
+  const key = ids.slice().sort().join(',');
+  for (const f of LEADER_FACTIONS) if (presetDeck(f).slice().sort().join(',') === key) return f;
+  return null;
+}
+function isOfficialPreset(ids) { return !!officialPresetKey(ids); }
 const MIN_PRIMARY = 12;
 function validateDeck(ids, mode) {
   const errors = [];
@@ -1009,8 +1017,9 @@ function validateDeck(ids, mode) {
   if (rituals.length !== fixedRituals.length || !fixedRituals.every(r => rituals.includes(r))) errors.push(`儀式必須是教主固定的 ${fixedRituals.length} 張：${fixedRituals.map(r => DEFS[r].name).join('、')}`);
   const main = ids.filter(id => !['教主', '儀式'].includes(DEFS[id].type));
   const r = deckModeCheck(main.map(id => DEFS[id].faction), faction, mode);
-  errors.push(...r.errors);
-  return { ok: errors.length === 0, errors, faction, mode: r.mode, secondary: r.secondary, primaryCount: r.prim, secondaryCount: r.sec, exileCount: r.exi, mainCount: main.length };
+  const official = officialPresetKey(ids);
+  if (!official) errors.push(...r.errors);
+  return { ok: errors.length === 0, errors, faction, mode: r.mode, official: official || undefined, secondary: r.secondary, primaryCount: r.prim, secondaryCount: r.sec, exileCount: r.exi, mainCount: main.length };
 }
 // 構築規則（參照羊肝組牌網站）：
 //  single 單一教團：主牌組只能用教主的教團＋放逐者（中立）
@@ -1035,4 +1044,4 @@ function deckModeCheck(factions, primary, mode) {
   return { mode, errors, prim, sec, exi, secondary: others.length === 1 ? others[0] : (others[0] || null) };
 }
 
-module.exports = { DECK_MODES, deckModeCheck, MULTI_MAX_PRIMARY, MULTI_MAX_SECONDARY, CARD_FIXES, DEFS_V4, PRESET_DECKS, Game, DEFS, DATA, GameOver, FACTIONS, AUTOMATED, LEADER_FACTIONS, validateDeck, presetDeck, isAutomated, DISABLED_CARDS, MIN_PRIMARY };
+module.exports = { DECK_MODES, deckModeCheck, MULTI_MAX_PRIMARY, MULTI_MAX_SECONDARY, CARD_FIXES, DEFS_V4, PRESET_DECKS, Game, DEFS, DATA, GameOver, FACTIONS, AUTOMATED, LEADER_FACTIONS, validateDeck, presetDeck, officialPresetKey, isOfficialPreset, isAutomated, DISABLED_CARDS, MIN_PRIMARY };

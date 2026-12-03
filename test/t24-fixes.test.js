@@ -132,12 +132,33 @@ const head = f => DATA.filter(c => c.faction === f && ['教主', '儀式'].inclu
 test('構築規則：單一教團＝主教團＋放逐者；多教團＝主 ≤12、次 ≤8、放逐者不計', () => {
   const fox = ids('白狐神社'), cro = ids('鴉教團'), exi = ids('放逐者'), dor = ids('門教團');
   const H = head('白狐神社');
-  // 預設牌組全部合法
-  for (const f of ['白狐神社', '鴉教團', '逐光者', '禁忌廚房', '門教團', '瘋人院', '疫病中心', '紫靈山']) assert.ok(validateDeck(presetDeck(f)).ok, f);
-  // 純主教團 20：單一教團合法；多教團不合法（主 > 12）
+  // 8 個官方預組一律合法（疫病中心官方預組含 3 張白狐，張數超出多教團上限，但仍可用）
+  for (const f of ['白狐神社', '鴉教團', '逐光者', '禁忌廚房', '門教團', '瘋人院', '疫病中心', '紫靈山']) {
+    const d = presetDeck(f), v = validateDeck(d);
+    assert.ok(v.ok, f + ': ' + v.errors.join());
+    assert.equal(v.official, f);
+  }
+  const vir = presetDeck('疫病中心');
+  assert.deepEqual(['fox17', 'fox18', 'fox12'].every(id => vir.includes(id)), true);
+  assert.equal(vir.includes('exi10') || vir.includes('exi13') || vir.includes('exi04'), false);
+  assert.ok(validateDeck(vir, 'multi').ok);
+  const g0 = new Game({ seed: 1, decks: [vir, presetDeck('白狐神社')] });
+  assert.equal(g0.P[0].faction, '疫病中心');
+  // 改過一張的複製：不再是官方預組，走一般規則（14 主教團不合法）
+  const edited = vir.slice();
+  edited[edited.indexOf('fox17')] = 'fox19';
+  const ev = validateDeck(edited);
+  assert.equal(ev.official, undefined);
+  assert.equal(ev.ok, false);
+  assert.match(ev.errors.join(), /主教團「疫病中心」最多 12 張/);
+  // 純主教團 20 = 官方預組：兩種指定模式都合法；自行改成 13 主＋7 放逐者的多教團則不合法
   const pure = [...H, ...fox.slice(0, 20)];
   assert.equal(validateDeck(pure, 'single').ok, true);
-  assert.match(validateDeck(pure, 'multi').errors.join(), /主教團「白狐神社」最多 12 張/);
+  assert.equal(validateDeck(pure, 'multi').ok, true);
+  assert.ok(validateDeck(pure).official);
+  const over = [...H, ...fox.slice(0, 13), ...exi.slice(0, 7)];
+  assert.ok(validateDeck(over, 'single').ok);
+  assert.match(validateDeck(over, 'multi').errors.join(), /主教團「白狐神社」最多 12 張/);
   // 12 主 + 8 放逐者：兩種模式都合法（放逐者不算次教團）
   const exi8 = [...H, ...fox.slice(0, 12), ...exi.slice(0, 8)];
   assert.ok(validateDeck(exi8, 'single').ok);
